@@ -12,6 +12,6 @@ test("Echos keeps the 300 MB Overwind authoring library cold until a route needs
   assert.match(source, /const needsFullCardLibrary = getBuilderHostTarget\(activeView\)\.lazyLoad/);
   assert.match(source, /entry\.store === "avatars" \|\| entry\.store === "items"/);
   assert.match(source, /overwindLibraryHydratorRef\.current\?\.\(\)/);
-  assert.match(source, /if \(activeView === "echos"\) return undefined;[\s\S]*?ensureAvatarLoaded\(selectedAvatarId/);
+  assert.match(source, /if \(activeView === "echos" \|\| activeView === "echo-records"\) return undefined;[\s\S]*?ensureAvatarLoaded\(selectedAvatarId/);
   assert.doesNotMatch(source, /setTimeout\(\(\) => hydrateOverwindLibrary\(\).*?, 0\)/su);
 });

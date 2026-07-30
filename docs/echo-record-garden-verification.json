@@ -1,0 +1,151 @@
+{
+  "schemaVersion": "hapa.echo-record-garden.verification.v2",
+  "feature": {
+    "id": "echo-record-garden",
+    "programId": "echo-record-garden-2026-07-30",
+    "stage": "first-pass-prototype",
+    "route": "/?view=echo-records",
+    "boardCards": 14,
+    "boardAdministrativeState": "14-done-0-open",
+    "acceptanceState": "portable-verified-canonical-integration-pending"
+  },
+  "source": {
+    "inheritedParentRevision": "227a741062e040fdcfa83a1663e1f49765817a0e",
+    "canonicalFeatureBase": "d889d1bdb3f5c17002668c82a8b9f3d7da4205ba",
+    "portableRevision": "recorded-in-external-closeout-audit-after-commit",
+    "verificationClone": "/Users/calderwong/Documents/Codex/2026-07-28/can/work/record-garden-closeout-repo",
+    "canonicalCheckout": "/Users/calderwong/Documents/Codex/2026-06-10/files-mentioned-by-the-user-screenshot/outputs/hapa-avatar-builder",
+    "canonicalWritable": false,
+    "liveBoardWritable": false
+  },
+  "focusedTests": {
+    "status": "passed",
+    "script": "npm run test:echo-record-garden",
+    "tests": 79,
+    "passed": 79,
+    "failed": 0,
+    "skipped": 0,
+    "durationMs": 123.024666,
+    "verifiedFamilies": [
+      "record-domain-and-source-truth",
+      "snapshot-v1-to-v2-migration",
+      "stale-identity-reconciliation",
+      "bounded-collision-safe-table-placement",
+      "atomic-playback-identity-and-audio-preflight",
+      "vinyl-audio-clock-parity-contract",
+      "bounded-multi-surface-projection",
+      "authoritative-and-attached-card-resolution",
+      "card-cancellation-and-out-of-order-result-guard",
+      "persistence-trailing-flush-contract",
+      "degraded-data-and-media-lifecycle",
+      "responsive-accessible-controls",
+      "three-renderer-lifecycle",
+      "host-menu-process-and-delivery-wiring",
+      "offline-acceptance-fixture"
+    ]
+  },
+  "productionBuild": {
+    "status": "passed",
+    "commands": [
+      "npm run build",
+      "npm run build:check"
+    ],
+    "recordGardenChunk": {
+      "file": "dist/assets/EchoRecordGarden3DView-D2KabFpi.js",
+      "bytes": 90809,
+      "viteSizeKb": 90.8,
+      "viteGzipKb": 28.69
+    },
+    "deliveryReceipt": {
+      "schemaVersion": "hapa.echo.delivery-build-receipt.v1",
+      "contractVersion": "echo-delivery-static-import-graph-v3",
+      "sourceSha256": "sha256:a2bddff2df216f2beb79f9621460d9d81063450ab8e2d07b6f1d46bb2ab8b711",
+      "servedBundleSha256": "sha256:0d56804acce56a7de04064b2ba8354ee1e5240adc68972cd6cc4314395906d3d",
+      "buildToolSha256": "sha256:7738a5ef7994a0cb9a239f93077541d6349a90717761b531ab49c1a689da48e7",
+      "semanticSha256": "sha256:2f3d8cbe9fc0304d6efbd79f855504e851df87ebc72e3d3b11ed2358e81eecb5",
+      "generatedAt": "2026-07-30T23:45:07.123Z"
+    },
+    "warning": "Pre-existing application chunks exceed 500 kB; Record Garden remains independently lazy-loaded."
+  },
+  "offlineAcceptance": {
+    "status": "passed",
+    "scope": "pure-node-static-and-domain-runtime-contract",
+    "checks": 9,
+    "passed": 9,
+    "failed": 0,
+    "receiptPath": "/Users/calderwong/Documents/Codex/2026-07-28/can/work/record-garden-closeout-repo/artifacts/echo-record-garden/e2e/offline-contract-receipt.json",
+    "receiptDigest": "recorded-in-external-closeout-audit-after-final-commit",
+    "fixtureManifestSha256": "7adefdbb80adf3b357d0f35513fd91718f6840f229c6b29e53793db990d5c111",
+    "truthBoundary": "Validates deterministic media and API recovery fixtures, domain composition and Card resolution, source contracts, and the built asset graph. It is not browser, Electron, WebGL, audio-device, touch, layout, or screenshot evidence."
+  },
+  "persistenceAndRecovery": {
+    "schemaVersion": "hapa.echo-record-garden.snapshot.v2",
+    "restored": [
+      "stable-song-selection",
+      "placed-record-paused",
+      "selected-visual",
+      "query-and-perspective",
+      "crate-page-and-order",
+      "surface-page-and-song",
+      "mute-state-and-playhead",
+      "camera",
+      "manipulated-record-transforms",
+      "interrupted-card-job"
+    ],
+    "safety": [
+      "stale-song-and-visual-reconciliation",
+      "bounded-and-quantized-transforms",
+      "collision-rejection",
+      "no-auto-resume",
+      "no-side-effect-replay",
+      "trailing-write-flush-on-hide-pagehide-and-unmount",
+      "out-of-order-card-result-suppression"
+    ]
+  },
+  "runtimeEvidence": {
+    "currentRevisionStatus": "blocked-by-saved-execution-policy",
+    "electronAttemptBeforePolicyBlock": "SIGABRT-before-app-ready",
+    "localFileBrowserAttempt": "rejected-by-saved-url-policy",
+    "localHttpListener": "sandbox-denied",
+    "policyResponse": "No alternate browser, Electron retry, local-file navigation, preview server, or execution-surface workaround was attempted after the explicit rejection.",
+    "notProven": [
+      "current-revision-live-webgl-pixels",
+      "desktop-pointer-and-keyboard-journey",
+      "phone-touch-journey-and-computed-target-geometry",
+      "live-audio-device-playback",
+      "live-vinyl-angle-and-seek-parity",
+      "runtime-video-decoder-fallback",
+      "runtime-card-click-and-receipt-rendering",
+      "current-revision-screenshots",
+      "long-duration-gpu-decoder-soak"
+    ]
+  },
+  "priorVisualReference": {
+    "status": "pre-hardening-reference-only",
+    "desktopPath": "/Users/calderwong/Documents/Codex/2026-07-28/can/artifacts/echo-record-garden/record-garden-desktop.png",
+    "desktopSha256": "b7ab2429c0172319073a39a16f2d9dc617de9781b065079800ecc16d9884845e",
+    "compactPath": "/Users/calderwong/Documents/Codex/2026-07-28/can/artifacts/echo-record-garden/record-garden-mobile.png",
+    "compactSha256": "3c6248172bef05a1eebe4044f867cb1898ea46cb73b34bc8c3f1653d6be824d2",
+    "claim": "Useful art-direction references only; not runtime acceptance of the final hardened revision."
+  },
+  "broadRepositorySuite": {
+    "status": "not-rerun-in-sparse-clone",
+    "reason": "The clone omits canonical data and generated work products required by unrelated suites.",
+    "missingInputsObservedPreviously": [
+      "data/avatar-store.json",
+      "data/music-video-projects",
+      "work/dear-papa-stem-telemetry/native-show-graph.json"
+    ],
+    "blanketGreenClaimed": false
+  },
+  "releaseBoundaries": {
+    "canonicalIntegration": "pending-read-only-target",
+    "liveBoardAppend": "pending-read-only-target",
+    "publicDeployment": "not-requested-and-not-performed",
+    "publicProductionReadiness": false,
+    "mediaRightsCleared": false,
+    "mintAuthorityClaimed": false,
+    "completeVisualFamilyCoverageEverySongClaimed": false
+  },
+  "generatedAt": "2026-07-30T23:42:07Z"
+}
