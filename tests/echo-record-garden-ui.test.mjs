@@ -41,7 +41,13 @@ test("Record Garden exposes a stable, accessible smoke contract", () => {
 test("album data stays bounded and selected-record detail is race safe", () => {
   assert.match(component, /const SCREEN_COUNT = 3/);
   assert.match(component, /director-projects\?summary=1/);
-  assert.match(component, /director-project\?songId=/);
+  assert.match(component, /director-project\?\$\{projectQuery\.toString\(\)\}/);
+  assert.match(component, /projectQuery\.set\("variantId", latestCut\.id\)/);
+  assert.match(component, /const cutRevision = latestCut\?\.fingerprint/);
+  assert.match(component, /was not delivered exactly/);
+  assert.match(component, /projectEchoRecordSelectedDirectorCut/);
+  assert.match(component, /most recent Director cut/);
+  assert.match(component, /data-testid="echo-record-director-cut"/);
   assert.match(component, /references\/tarot-cards\?songId=/);
   assert.match(component, /requestControllerRef\.current\?\.abort\(\)/);
   assert.match(component, /signal: controller\.signal/);
@@ -52,8 +58,16 @@ test("the turntable and surfaces share the live audio clock", () => {
   assert.match(component, /getAudioClock: \(\) =>/);
   assert.match(component, /currentTime: Number\(audio\.currentTime\)/);
   assert.match(component, /echoRecordVinylSpinRadians\(framePlayback\.currentTime/);
+  assert.match(component, /rpm: ECHO_RECORD_DISPLAY_RPM/);
+  assert.doesNotMatch(component, /const RECORD_RPM/);
   assert.match(component, /updateAlbumScreen\(screen, \{\s*playback: framePlayback/s);
-  assert.match(component, /MEDIA_SYNC_TOLERANCE_SECONDS = 0\.24/);
+  assert.match(component, /echoRecordVideoPlaybackPlan/);
+  assert.match(component, /SCREEN_MEDIA_POOL_LIMIT = SCREEN_COUNT \* 2/);
+  assert.match(component, /setScreenVideoPlaying\(resource, plan\.shouldPlay\)/);
+  assert.match(component, /video\.addEventListener\("canplay", handleCanPlay\)/);
+  assert.match(component, /video\.addEventListener\("waiting", handleWaiting\)/);
+  assert.match(component, /mediaPool\.acquire\(visual\)/);
+  assert.match(component, /const clipIdentity = mode === "audio-clock"/);
   assert.match(component, /canvas\.dataset\.recordAngle/);
 });
 

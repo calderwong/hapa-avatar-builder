@@ -9,13 +9,20 @@ const component = await readFile(
 const threeRuntime = component.slice(component.indexOf("const ECHO_RECORD_GARDEN_POWER_PROFILES"));
 
 test("screen media identity includes source URI and revision instead of trusting visual id alone", () => {
-  assert.match(threeRuntime, /function screenMediaSourceIdentity\(visual = \{\}\)/);
-  assert.match(threeRuntime, /visual\.source\?\.revisionId/);
-  assert.match(threeRuntime, /visual\.provenance\?\.referenceRevisionId/);
-  assert.match(threeRuntime, /visual\.provenance\?\.contentHash/);
-  assert.match(threeRuntime, /videoUri \|\| imageUri \|\| ""/);
-  assert.match(threeRuntime, /const nextResourceKey = visual \? screenMediaSourceIdentity\(visual\)\.key : "standby"/);
-  assert.match(threeRuntime, /screen\.mediaResource\?\.key === nextResourceKey/);
+  const identity = threeRuntime.slice(
+    threeRuntime.indexOf("function screenMediaSourceIdentity"),
+    threeRuntime.indexOf("function setPlayerRecordVisual"),
+  );
+  assert.match(identity, /visual\.source\?\.revisionId/);
+  assert.match(identity, /visual\.provenance\?\.referenceRevisionId/);
+  assert.match(identity, /visual\.provenance\?\.contentHash/);
+  assert.match(identity, /visual\.sourceId \|\| visual\.mediaId/);
+  assert.match(identity, /visual\.startSeconds/);
+  assert.match(identity, /visual\.sourceStartSeconds/);
+  assert.match(identity, /visual\.durationSeconds/);
+  assert.doesNotMatch(identity, /visual\.(?:role|title)/);
+  assert.match(threeRuntime, /const key = screenMediaSourceIdentity\(visual\)\.key/);
+  assert.match(threeRuntime, /mediaPool\.acquire\(visual\)/);
   assert.doesNotMatch(threeRuntime, /screen\.visual\?\.id === visual\?\.id/);
 });
 
@@ -45,9 +52,9 @@ test("reduced motion freezes decorative pulses and untimed context playback", ()
     sundayUpdate.indexOf("return;") < sundayUpdate.indexOf("Math.sin(elapsed * 0.7"),
     "reduced motion must return before the bokeh opacity pulse",
   );
-  assert.match(threeRuntime, /const untimedContextPaused = reducedMotion && visual\.clockLocked === false/);
-  assert.match(threeRuntime, /if \(document\.hidden \|\| untimedContextPaused\)/);
-  assert.match(threeRuntime, /\} else if \(visual\.clockLocked === false\) \{\s*if \(video\.paused\) video\.play\(\)/s);
+  assert.match(threeRuntime, /echoRecordVideoPlaybackPlan\(\{/);
+  assert.match(threeRuntime, /reducedMotion,/);
+  assert.match(threeRuntime, /setScreenVideoPlaying\(resource, plan\.shouldPlay\)/);
 });
 
 test("full and reduced power profiles change pixel ratio and shadows with observable diagnostics", () => {
@@ -83,7 +90,8 @@ test("physical platter drops wait for audio preflight and failed videos keep the
   );
   assert.match(mediaFactory, /const texture = fallbackTexture/);
   assert.match(mediaFactory, /mediaState: "loading"/);
-  assert.match(mediaFactory, /video\.addEventListener\("loadeddata", handleReady\)/);
+  assert.match(mediaFactory, /video\.addEventListener\("loadeddata", handleLoadedData\)/);
+  assert.match(mediaFactory, /video\.addEventListener\("canplay", handleCanPlay\)/);
   assert.match(mediaFactory, /video\.addEventListener\("error", handleError\)/);
   assert.match(mediaFactory, /resource\.mediaState = "failed"/);
   assert.match(mediaFactory, /onMediaError\?\.\(visual\)/);
