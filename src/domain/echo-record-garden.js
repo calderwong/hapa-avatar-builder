@@ -1,4 +1,7 @@
-import { deriveEchoDirectionVariantProject } from "./echo-direction-variants.js";
+import {
+  deriveEchoDirectionVariantProject,
+  echoDirectionVariantDeclaredFingerprint,
+} from "./echo-direction-variants.js";
 import { localFileApiUri, localMediaPath } from "./local-media-uri.js";
 
 export const ECHO_RECORD_GARDEN_SCHEMA = "hapa.echo-record-garden.record.v1";
@@ -253,6 +256,19 @@ function isLegacyDirectionVariant(variant = {}) {
   ].filter(Boolean).join(" "));
 }
 
+const READY_DIRECTION_VARIANT_STATUSES = new Set([
+  "available",
+  "complete",
+  "completed",
+  "ready",
+  "rendered",
+  "saved",
+]);
+
+function directionVariantStatus(variant = {}) {
+  return slug(variant.status || variant.state || variant.readinessStatus || variant.readiness_status);
+}
+
 function directionVariants(project = {}) {
   const candidates = list(
     project.direction_script_variant_summaries
@@ -264,7 +280,7 @@ function directionVariants(project = {}) {
     variant
     && typeof variant === "object"
     && directionVariantId(variant)
-    && !["failed", "error", "blocked", "incomplete"].includes(slug(variant.status || variant.state))
+    && !["failed", "error", "blocked", "incomplete"].includes(directionVariantStatus(variant))
     && Math.max(0, finite(
       variant.timelineCount
       ?? variant.timeline_count
@@ -279,7 +295,10 @@ export function selectLatestEchoDirectionScriptVariant(projectPayload = null) {
   if (!project) return null;
   const candidates = directionVariants(project);
   const nonLegacy = candidates.filter((variant) => !isLegacyDirectionVariant(variant));
-  const eligible = nonLegacy.length ? nonLegacy : [];
+  const ready = nonLegacy.filter((variant) => (
+    READY_DIRECTION_VARIANT_STATUSES.has(directionVariantStatus(variant))
+  ));
+  const eligible = ready.length ? ready : nonLegacy;
   if (!eligible.length) return null;
   const ranked = eligible.map((variant, index) => {
     const timestamp = directionVariantTimestamp(variant);
@@ -296,6 +315,7 @@ export function selectLatestEchoDirectionScriptVariant(projectPayload = null) {
   ));
   const selected = ranked[0];
   const variant = selected.variant;
+  const status = directionVariantStatus(variant);
   const tiedLatestCount = ranked.filter((candidate) => (
     candidate.timestamp.milliseconds === selected.timestamp.milliseconds
   )).length;
@@ -314,7 +334,11 @@ export function selectLatestEchoDirectionScriptVariant(projectPayload = null) {
     ))),
     fingerprint: text(variant.fingerprint || variant.contentHash || variant.content_hash) || null,
     strategy: "most-recent-non-legacy",
-    selectionBasis: "latest-ready-non-legacy",
+    selectionBasis: ready.length
+      ? "latest-ready-non-legacy"
+      : "latest-nonfailed-non-legacy",
+    status: status || null,
+    readinessDeclared: Boolean(status),
     tieBreak: tiedLatestCount > 1
       ? "stable-variant-id"
       : selected.timestamp.iso
@@ -352,6 +376,9 @@ export function projectEchoRecordSelectedDirectorCut(projectPayload = null) {
     || selectedVariant.contentHash
     || selectedVariant.content_hash
   ) || null;
+  const sourceDeclaredFingerprint = text(
+    echoDirectionVariantDeclaredFingerprint(selectedVariant)
+  ) || null;
   return {
     ...projected,
     selected_direction_script_variant_id: selectedId,
@@ -362,6 +389,7 @@ export function projectEchoRecordSelectedDirectorCut(projectPayload = null) {
       title: selectedTitle,
       updatedAt: selectedTimestamp.iso,
       fingerprint: selectedFingerprint,
+      sourceDeclaredFingerprint,
       strategy: "most-recent-non-legacy",
       selectionBasis: "exact-variant-id",
       durationProjection: activeCut.durationProjection || null,
@@ -373,6 +401,7 @@ export function projectEchoRecordSelectedDirectorCut(projectPayload = null) {
       directorCutId: selectedId,
       directorCutTitle: selectedTitle,
       directorCutFingerprint: selectedFingerprint,
+      directorCutSourceDeclaredFingerprint: sourceDeclaredFingerprint,
       directorCutSelection: "most-recent-non-legacy",
     },
   };
@@ -1217,19 +1246,21 @@ export function echoRecordVideoPlaybackPlan({
     : phase === "future"
       ? sourceStart
       : phase === "past"
-        ? sourceStart + duration - 0.04
+        ? currentVideoTime
         : sourceStart + elapsedInShot;
   const boundedExpected = finite(videoDuration, 0) > 0
     ? Math.min(Math.max(0, finite(videoDuration, 0) - 0.03), expected)
     : Math.max(0, expected);
-  const driftSeconds = boundedExpected - currentVideoTime;
+  const effectiveExpected = phase === "past" ? currentVideoTime : boundedExpected;
+  const driftSeconds = effectiveExpected - currentVideoTime;
   const buffered = finite(readyState, 0) >= 3;
   const shouldPlay = !documentHidden
     && buffered
     && (clockLocked ? playbackPlaying && active : !reducedMotion);
-  const seekTarget = boundedExpected;
+  const seekTarget = effectiveExpected;
   const seekDrift = seekTarget - currentVideoTime;
-  const shouldSeek = Math.abs(seekDrift) > Math.max(0.1, finite(hardSeekToleranceSeconds, 0.75));
+  const shouldSeek = phase !== "past"
+    && Math.abs(seekDrift) > Math.max(0.1, finite(hardSeekToleranceSeconds, 0.75));
   const playbackRate = shouldPlay && !shouldSeek && Math.abs(driftSeconds) > 0.16
     ? Math.max(0.97, Math.min(1.03, 1 + driftSeconds * 0.04))
     : 1;
@@ -1240,7 +1271,7 @@ export function echoRecordVideoPlaybackPlan({
     past: phase === "past",
     buffered,
     waitingForBuffer: !buffered,
-    expectedSeconds: boundedExpected,
+    expectedSeconds: effectiveExpected,
     shouldPlay,
     shouldPause: !shouldPlay,
     shouldSeek,

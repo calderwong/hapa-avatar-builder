@@ -137,12 +137,14 @@ test("Record Garden chooses the most recent non-legacy Director cut", () => {
     {
       id: "recent-balanced",
       title: "Recent Balanced",
+      status: "ready",
       createdAt: "2026-07-30T12:00:00.000Z",
       timelineCount: 4,
     },
     {
       id: "recent-rhythmic",
       title: "Recent Rhythmic",
+      status: "ready",
       updatedAt: "malformed-source-date",
       createdAt: "2026-07-30T12:00:00.000Z",
       timelineCount: 6,
@@ -157,6 +159,7 @@ test("Record Garden chooses the most recent non-legacy Director cut", () => {
     {
       id: "old-cut",
       title: "Old Cut",
+      status: "ready",
       createdAt: "2026-07-10T12:00:00.000Z",
       timelineCount: 8,
     },
@@ -167,6 +170,8 @@ test("Record Garden chooses the most recent non-legacy Director cut", () => {
   assert.equal(latest.id, "recent-rhythmic");
   assert.equal(latest.strategy, "most-recent-non-legacy");
   assert.equal(latest.selectionBasis, "latest-ready-non-legacy");
+  assert.equal(latest.status, "ready");
+  assert.equal(latest.readinessDeclared, true);
   assert.equal(latest.tieBreak, "stable-variant-id");
   assert.equal(latest.candidateCount, 3);
   assert.equal(latest.tiedLatestCount, 2);
@@ -209,6 +214,14 @@ test("the selected recent Director cut becomes the Record Garden playback timeli
   assert.equal(
     selected.provenance.directorCutFingerprint,
     selected.active_direction_script_variant.fingerprint,
+  );
+  assert.equal(
+    selected.echo_record_garden_director_cut.sourceDeclaredFingerprint,
+    "sha256:recent",
+  );
+  assert.equal(
+    selected.provenance.directorCutSourceDeclaredFingerprint,
+    "sha256:recent",
   );
   assert.equal(base.timeline[0].media_uri, "/media/original-one.mp4");
 });
@@ -437,6 +450,21 @@ test("Director videos pre-cue future shots, follow active shots, and hold comple
   assert.ok(Math.abs(past.seekSeconds - 6.21) < 1e-12);
   assert.equal(past.shouldSeek, false);
 
+  const overshotPast = echoRecordVideoPlaybackPlan({
+    clockSeconds: 16,
+    startSeconds: 10,
+    durationSeconds: 5,
+    sourceStartSeconds: 1.25,
+    playbackPlaying: true,
+    videoCurrentTime: 7.5,
+    videoDuration: 8,
+    readyState: 4,
+  });
+  assert.equal(overshotPast.phase, "past");
+  assert.equal(overshotPast.expectedSeconds, 7.5);
+  assert.equal(overshotPast.seekSeconds, 7.5);
+  assert.equal(overshotPast.shouldSeek, false);
+
   const exactEnd = echoRecordVideoPlaybackPlan({
     clockSeconds: 15,
     startSeconds: 10,
@@ -485,6 +513,21 @@ test("Director videos pre-cue future shots, follow active shots, and hold comple
   assert.equal(reducedAmbient.phase, "ambient");
   assert.equal(reducedAmbient.shouldPlay, false);
   assert.equal(reducedAmbient.seekSeconds, 0);
+
+  const loopingAmbient = echoRecordVideoPlaybackPlan({
+    clockSeconds: 9,
+    startSeconds: 0,
+    durationSeconds: 4,
+    clockLocked: false,
+    reducedMotion: false,
+    videoCurrentTime: 1,
+    videoDuration: 4,
+    readyState: 4,
+  });
+  assert.equal(loopingAmbient.phase, "ambient");
+  assert.equal(loopingAmbient.expectedSeconds, 1);
+  assert.equal(loopingAmbient.shouldPlay, true);
+  assert.equal(loopingAmbient.shouldSeek, false);
 });
 
 test("scene snapshots migrate bounded state and reject malformed camera values", () => {
