@@ -6,7 +6,9 @@
     "stage": "first-pass-prototype",
     "route": "/?view=echo-records",
     "boardCards": 14,
-    "acceptanceState": "canonical-implemented-manual-visual-acceptance-pending"
+    "boardHistoricalState": "14-done-0-open",
+    "boardProjectedState": "12-done-2-blocked",
+    "acceptanceState": "implementation-build-offline-verified-browser-acceptance-blocked"
   },
   "source": {
     "canonicalImplementationRevision": "f5d4f14e911c0e541f286f6f3c75e32017227c66",
@@ -16,8 +18,11 @@
   },
   "playback": {
     "physicalReferenceRpm": 33.333333333333336,
+    "displayRpmNumerator": 25,
+    "displayRpmDenominator": 3,
     "displayRpm": 8.333333333333334,
-    "clockAuthority": "canonical-html-audio-current-time",
+    "revolutionSeconds": 7.2,
+    "clockAuthority": "HTMLAudioElement.currentTime",
     "videoPhases": [
       "future-pre-cue",
       "active-clock-follow",
@@ -26,16 +31,42 @@
     ],
     "physicalScreens": 3,
     "surfaceCandidateLimit": 12,
-    "warmMediaPoolLimit": 6
+    "warmMediaPoolLimit": 6,
+    "hardSeekCooldownSeconds": 0.8
   },
   "directorSelection": {
     "strategy": "most-recent-non-legacy",
     "preferredBasis": "latest-ready-non-legacy",
     "compatibilityBasis": "latest-nonfailed-non-legacy-when-readiness-undeclared",
     "exactVariantDetailRequest": true,
+    "cacheIdentity": [
+      "songId",
+      "variantId",
+      "cutRevision"
+    ],
     "legacyFallbackOnMismatch": false,
+    "projectionHelper": "deriveEchoDirectionVariantProject",
     "immutableProjection": true,
     "canonicalAndDeclaredFingerprintsSeparated": true
+  },
+  "cardResolution": {
+    "resolver": "createEchoRecordVisualCardResolver",
+    "authoritativeTimedPrint": true,
+    "embeddedSourceCard": true,
+    "attachedSourceCardLookup": true,
+    "confirmedMissingLocalProjectionOnly": true,
+    "serviceFailureFailsClosed": true,
+    "idempotentPendingAndCompletedRequests": true,
+    "cancellable": true,
+    "mintClaimed": false
+  },
+  "persistence": {
+    "schemaVersion": "hapa.echo-record-garden.snapshot.v2",
+    "migratesLegacySnapshot": true,
+    "staleIdentityReconciliation": true,
+    "boundedCollisionSafeTransforms": true,
+    "restoresPausedOnly": true,
+    "replaysSideEffects": false
   },
   "focusedTests": {
     "status": "passed",

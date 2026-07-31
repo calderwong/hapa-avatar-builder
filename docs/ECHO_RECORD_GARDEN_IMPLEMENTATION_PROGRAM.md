@@ -49,6 +49,10 @@ derived, but gives the record the perceived weight requested for this
 experience. Reduced motion can freeze the visible spin without changing audio
 or Director timing.
 
+`angleRadians = mediaTimeSeconds × 2π × ((25/3) / 60)`
+
+One visible revolution therefore takes 7.2 seconds.
+
 Director videos use explicit future, active, past, and ambient phases:
 
 - future clips pause and pre-cue their exact source start;
@@ -91,6 +95,8 @@ it does not claim render or mint readiness from a preparing graph.
 - Video elements use eager preload, metadata/source-start cueing,
   `loadeddata`/`canplay`/`waiting` state, bounded play retries, and
   `requestVideoFrameCallback` texture refresh where supported.
+- Hard seeks use a 0.8-second cooldown; ordinary drift uses bounded playback
+  rate correction.
 - A failed decoder retains its source-labeled fallback texture.
 - Pool trimming, page changes, visibility changes, WebGL loss, and unmount
   pause and dispose resources deterministically.

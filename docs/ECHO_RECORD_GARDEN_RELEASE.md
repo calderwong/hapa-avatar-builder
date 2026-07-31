@@ -20,11 +20,13 @@ The canonical Hapa Avatar Builder now serves Echo Record Garden at
 - a calm 8⅓ RPM moving-disc presentation derived from the canonical audio
   clock, while preserving 33⅓ RPM as the explicit physical reference;
 - exact newest non-Legacy Director selection, exact `variantId` detail loading,
-  fail-visible mismatch handling, immutable projection, and separate canonical
-  versus source-declared cut fingerprints;
+  cache identity `(songId, variantId, cut revision)`, fail-visible mismatch
+  handling, immutable projection, and separate canonical versus
+  source-declared cut fingerprints;
 - a three-screen/twelve-surface constellation backed by a six-resource warm
-  media pool, eager buffering, frame callbacks, bounded seek correction, and
-  truthful media-error fallbacks;
+  media pool, eager buffering, frame callbacks, a 0.8-second hard-seek
+  cooldown, completed-shot no-rewind behavior, disposal guards, and truthful
+  media-error fallbacks;
 - active-record video texture, while inactive crate records remain bounded;
 - authoritative timed Song Card printing, exact embedded/attached Card
   resolution, cancellation and out-of-order guards, and honest local/unminted
@@ -154,6 +156,12 @@ authority.
 - `LOCAL · UNMINTED` is a deterministic preview, never a persisted or minted
   Card.
 - Public release still requires source-by-source rights and consent review.
+
+`createEchoRecordVisualCardResolver` owns this decision path. It deduplicates
+pending requests, caches completed resolutions, supports cancellation, validates
+authoritative edition-print receipts, preserves embedded and attached source
+Cards, and permits a local projection only after a confirmed missing source
+attachment.
 
 ## Recovery And Rollback
 
