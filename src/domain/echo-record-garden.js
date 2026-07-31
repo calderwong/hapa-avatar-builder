@@ -5,6 +5,10 @@ export const ECHO_RECORD_VISUAL_SURFACE_SCHEMA = "hapa.echo-record-garden.visual
 export const ECHO_RECORD_LOCAL_CARD_SCHEMA = "hapa.echo-record-garden.local-card-projection.v1";
 export const ECHO_RECORD_GARDEN_SNAPSHOT_SCHEMA = "hapa.echo-record-garden.snapshot.v1";
 export const ECHO_RECORD_RPM = 100 / 3;
+// A full-disc moving video makes literal 33⅓ RPM read much faster than a
+// mostly symmetric vinyl surface. Keep the display clock-derived, but slow the
+// presentation spin so it has the perceived weight of a record on a table.
+export const ECHO_RECORD_DISPLAY_RPM = ECHO_RECORD_RPM / 4;
 
 const TAU = Math.PI * 2;
 const MAX_VISUAL_SURFACES = 12;
@@ -152,6 +156,185 @@ function projectPerspectiveValue(input = {}) {
   );
 }
 
+function directionVariantId(variant = {}) {
+  return text(
+    variant.id
+    || variant.variantId
+    || variant.variant_id
+    || variant.cutId
+    || variant.cut_id
+  );
+}
+
+function directionVariantTitle(variant = {}) {
+  return text(
+    variant.title
+    || variant.name
+    || variant.label
+    || variant.cutTitle
+    || variant.cut_title,
+    directionVariantId(variant) || "Director cut"
+  );
+}
+
+function directionVariantTimestamp(variant = {}) {
+  const sources = [
+    variant.updatedAt,
+    variant.updated_at,
+    variant.createdAt,
+    variant.created_at,
+    variant.lineage?.createdAt,
+    variant.lineage?.created_at,
+  ].map((value) => text(value)).filter(Boolean);
+  for (const source of sources) {
+    const timestamp = Date.parse(source);
+    if (Number.isFinite(timestamp)) {
+      return {
+        iso: new Date(timestamp).toISOString(),
+        milliseconds: timestamp,
+      };
+    }
+  }
+  return { iso: null, milliseconds: Number.NEGATIVE_INFINITY };
+}
+
+function isLegacyDirectionVariant(variant = {}) {
+  return /(?:^|[\s:_-])(legacy|baseline)(?:$|[\s:_-])/i.test([
+    directionVariantId(variant),
+    directionVariantTitle(variant),
+    variant.packageName,
+    variant.package_name,
+  ].filter(Boolean).join(" "));
+}
+
+function directionVariants(project = {}) {
+  const candidates = list(
+    project.direction_script_variant_summaries
+    || project.directionScriptVariantSummaries
+    || project.direction_script_variants
+    || project.directionScriptVariants
+  );
+  return candidates.filter((variant) => (
+    variant
+    && typeof variant === "object"
+    && directionVariantId(variant)
+    && !["failed", "error", "blocked", "incomplete"].includes(slug(variant.status || variant.state))
+    && Math.max(0, finite(
+      variant.timelineCount
+      ?? variant.timeline_count
+      ?? (Array.isArray(variant.timeline) ? variant.timeline.length : 0),
+      0
+    )) > 0
+  ));
+}
+
+export function selectLatestEchoDirectionScriptVariant(projectPayload = null) {
+  const project = unwrapEchoDirectorProject(projectPayload);
+  if (!project) return null;
+  const candidates = directionVariants(project);
+  const nonLegacy = candidates.filter((variant) => !isLegacyDirectionVariant(variant));
+  const eligible = nonLegacy.length ? nonLegacy : [];
+  if (!eligible.length) return null;
+  const ranked = eligible.map((variant, index) => {
+    const timestamp = directionVariantTimestamp(variant);
+    return {
+      variant,
+      index,
+      timestamp,
+      id: directionVariantId(variant),
+    };
+  }).sort((left, right) => (
+    right.timestamp.milliseconds - left.timestamp.milliseconds
+    || right.id.localeCompare(left.id)
+    || right.index - left.index
+  ));
+  const selected = ranked[0];
+  const variant = selected.variant;
+  const tiedLatestCount = ranked.filter((candidate) => (
+    candidate.timestamp.milliseconds === selected.timestamp.milliseconds
+  )).length;
+  return {
+    id: selected.id,
+    title: directionVariantTitle(variant),
+    createdAt: directionVariantTimestamp({
+      createdAt: variant.createdAt || variant.created_at || variant.lineage?.createdAt || variant.lineage?.created_at,
+    }).iso,
+    updatedAt: selected.timestamp.iso,
+    timelineCount: Math.max(0, Math.round(finite(
+      variant.timelineCount
+      ?? variant.timeline_count
+      ?? (Array.isArray(variant.timeline) ? variant.timeline.length : 0),
+      0
+    ))),
+    fingerprint: text(variant.fingerprint || variant.contentHash || variant.content_hash) || null,
+    strategy: "most-recent-non-legacy",
+    selectionBasis: "latest-ready-non-legacy",
+    tieBreak: tiedLatestCount > 1
+      ? "stable-variant-id"
+      : selected.timestamp.iso
+        ? "effective-timestamp"
+        : "stable-variant-id-without-timestamp",
+    candidateCount: eligible.length,
+    tiedLatestCount,
+    legacy: false,
+  };
+}
+
+export function projectEchoRecordSelectedDirectorCut(projectPayload = null) {
+  const project = unwrapEchoDirectorProject(projectPayload);
+  if (!project) return null;
+  const selectedId = text(
+    project.selected_direction_script_variant_id
+    || project.selectedDirectionScriptVariantId
+  );
+  if (!selectedId) return project;
+  const selectedVariant = list(
+    project.direction_script_variants
+    || project.directionScriptVariants
+  ).find((variant) => directionVariantId(variant) === selectedId);
+  if (!selectedVariant || isLegacyDirectionVariant(selectedVariant) || !Array.isArray(selectedVariant.timeline) || !selectedVariant.timeline.length) {
+    return project;
+  }
+  const selectedTimestamp = directionVariantTimestamp(selectedVariant);
+  const selectedTitle = directionVariantTitle(selectedVariant);
+  const selectedFingerprint = text(
+    selectedVariant.fingerprint
+    || selectedVariant.contentHash
+    || selectedVariant.content_hash
+  ) || null;
+  return {
+    ...project,
+    timeline: selectedVariant.timeline,
+    visualizer_timeline: Array.isArray(selectedVariant.visualizer_timeline)
+      ? selectedVariant.visualizer_timeline
+      : Array.isArray(selectedVariant.visualizerTimeline)
+        ? selectedVariant.visualizerTimeline
+        : project.visualizer_timeline,
+    media_density_telemetry: selectedVariant.media_density_telemetry
+      || selectedVariant.mediaDensityTelemetry
+      || project.media_density_telemetry,
+    selected_direction_script_variant_id: selectedId,
+    revision_id: selectedFingerprint || selectedId,
+    updated_at: selectedTimestamp.iso || project.updated_at || project.updatedAt || null,
+    echo_record_garden_director_cut: {
+      id: selectedId,
+      title: selectedTitle,
+      updatedAt: selectedTimestamp.iso,
+      fingerprint: selectedFingerprint,
+      strategy: "most-recent-non-legacy",
+      selectionBasis: "exact-variant-id",
+      legacy: false,
+    },
+    provenance: {
+      ...object(project.provenance),
+      directorCutId: selectedId,
+      directorCutTitle: selectedTitle,
+      directorCutFingerprint: selectedFingerprint,
+      directorCutSelection: "most-recent-non-legacy",
+    },
+  };
+}
+
 export function unwrapEchoDirectorProject(payload = null) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   const candidates = [
@@ -239,6 +422,7 @@ export function normalizeEchoRecordProject(payload = null) {
     || project.posterUri
   );
   const detailHydrated = Array.isArray(project.timeline);
+  const latestCut = selectLatestEchoDirectionScriptVariant(project);
   return {
     schemaVersion: ECHO_RECORD_GARDEN_SCHEMA,
     id: `echo-record:${songId}`,
@@ -268,6 +452,7 @@ export function normalizeEchoRecordProject(payload = null) {
       directionCutCount: Array.isArray(project.direction_script_variants)
         ? project.direction_script_variants.length
         : Math.max(0, finite(project.direction_script_variant_count ?? project.directionScriptVariantCount, 0)),
+      latestCut,
       updatedAt: text(project.updated_at || project.updatedAt) || null,
     },
     truth: projectTruth(project),
@@ -736,6 +921,64 @@ export function echoRecordVinylSpinRadians(clockSeconds = 0, options = {}) {
   const raw = finite(clockSeconds, 0) * (rpm / 60) * TAU + phaseRadians;
   if (options.normalize === false) return raw;
   return ((raw % TAU) + TAU) % TAU;
+}
+
+export function echoRecordVideoPlaybackPlan({
+  clockSeconds = 0,
+  startSeconds = 0,
+  durationSeconds = 0,
+  sourceStartSeconds = 0,
+  clockLocked = true,
+  playbackPlaying = false,
+  documentHidden = false,
+  reducedMotion = false,
+  videoCurrentTime = 0,
+  videoDuration = 0,
+  readyState = 0,
+  hardSeekToleranceSeconds = 0.75,
+} = {}) {
+  const clock = Math.max(0, finite(clockSeconds, 0));
+  const start = Math.max(0, finite(startSeconds, 0));
+  const duration = Math.max(0.1, finite(durationSeconds, finite(videoDuration, 4)));
+  const sourceStart = Math.max(0, finite(sourceStartSeconds, 0));
+  const currentVideoTime = Math.max(0, finite(videoCurrentTime, 0));
+  const elapsed = Math.max(0, clock - start);
+  const active = clockLocked
+    ? clock >= start && clock < start + duration
+    : true;
+  const expected = sourceStart + (
+    clockLocked
+      ? Math.min(elapsed, duration - 0.04)
+      : reducedMotion
+        ? 0
+        : elapsed % duration
+  );
+  const boundedExpected = finite(videoDuration, 0) > 0
+    ? Math.min(Math.max(0, finite(videoDuration, 0) - 0.03), expected)
+    : Math.max(0, expected);
+  const driftSeconds = boundedExpected - currentVideoTime;
+  const buffered = finite(readyState, 0) >= 3;
+  const shouldPlay = !documentHidden
+    && buffered
+    && (clockLocked ? playbackPlaying && active : !reducedMotion);
+  const seekTarget = active || !clockLocked ? boundedExpected : sourceStart;
+  const seekDrift = seekTarget - currentVideoTime;
+  const shouldSeek = Math.abs(seekDrift) > Math.max(0.1, finite(hardSeekToleranceSeconds, 0.75));
+  const playbackRate = shouldPlay && !shouldSeek && Math.abs(driftSeconds) > 0.16
+    ? Math.max(0.97, Math.min(1.03, 1 + driftSeconds * 0.04))
+    : 1;
+  return {
+    active,
+    buffered,
+    waitingForBuffer: !buffered,
+    expectedSeconds: boundedExpected,
+    shouldPlay,
+    shouldPause: !shouldPlay,
+    shouldSeek,
+    seekSeconds: Math.max(0, seekTarget),
+    driftSeconds,
+    playbackRate,
+  };
 }
 
 function finiteVector(value = null) {

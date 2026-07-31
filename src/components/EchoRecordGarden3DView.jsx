@@ -19,21 +19,24 @@ import {
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
+  ECHO_RECORD_DISPLAY_RPM,
   buildEchoRecordVisualSurfaces,
   buildLocalEchoRecordCardProjection,
   echoRecordPerspectiveToken,
+  echoRecordVideoPlaybackPlan,
   echoRecordVinylSpinRadians,
   normalizeEchoRecordGardenSnapshot,
   normalizeEchoRecordSummaryRows,
+  projectEchoRecordSelectedDirectorCut,
   resolveEchoRecordMediaUri,
   unwrapEchoDirectorProject,
 } from "../domain/echo-record-garden.js";
 import { localFileApiUri } from "../domain/local-media-uri.js";
 
 const RECORDS_PER_CRATE = 6;
-const RECORD_RPM = 100 / 3;
 const SCREEN_COUNT = 3;
-const MEDIA_SYNC_TOLERANCE_SECONDS = 0.24;
+const SCREEN_MEDIA_POOL_LIMIT = SCREEN_COUNT * 2;
+const MEDIA_HARD_SEEK_COOLDOWN_SECONDS = 0.8;
 const RECORD_GARDEN_STORAGE_KEY = "hapa.echo-record-garden.v1";
 const RECORD_GARDEN_DIAGNOSTICS_KEY = "__HAPA_ECHO_RECORD_GARDEN_DIAGNOSTICS__";
 
@@ -53,6 +56,11 @@ function recordGardenDiagnostics() {
     recordAngle: 0,
     visualSurfaceCount: 0,
     activeVideos: 0,
+    bufferedVideos: 0,
+    mediaPoolSize: 0,
+    mediaPlayRequests: 0,
+    mediaHardSeeks: 0,
+    mediaBufferingTransitions: 0,
     contextState: "uninitialized",
     visibilityState: globalThis.document?.visibilityState || "visible",
     rendererMemory: { geometries: 0, textures: 0 },
@@ -255,6 +263,10 @@ export default function EchoRecordGarden3DView({
     () => records.find((record) => record.songId === placedRecordId) || null,
     [records, placedRecordId],
   );
+  const recordBySongId = useMemo(
+    () => new Map(records.map((record) => [record.songId, record])),
+    [records],
+  );
   const filteredRecords = useMemo(
     () => records.filter((record) => recordMatchesQuery(record, query, perspective)),
     [perspective, query, records],
@@ -374,7 +386,14 @@ export default function EchoRecordGarden3DView({
     if (!songId) return null;
     requestControllerRef.current?.abort();
     const requestId = ++requestRef.current;
-    const cached = projectCacheRef.current.get(songId);
+    const latestCut = recordBySongId.get(songId)?.director?.latestCut || null;
+    const cutRevision = latestCut?.fingerprint
+      || latestCut?.updatedAt
+      || latestCut?.createdAt
+      || latestCut?.timelineCount
+      || "unversioned";
+    const cacheKey = `${songId}:${latestCut?.id || "base"}:${cutRevision}`;
+    const cached = projectCacheRef.current.get(cacheKey);
     if (cached) {
       setProject(cached.project);
       setReferenceCards(cached.references);
@@ -386,8 +405,10 @@ export default function EchoRecordGarden3DView({
     setProject(null);
     setReferenceCards([]);
     const base = browserApiBase(apiBase);
+    const projectQuery = new URLSearchParams({ songId });
+    if (latestCut?.id) projectQuery.set("variantId", latestCut.id);
     const [projectResponse, referenceResponse] = await Promise.all([
-      fetch(`${base}/api/echos/director-project?songId=${encodeURIComponent(songId)}`, {
+      fetch(`${base}/api/echos/director-project?${projectQuery.toString()}`, {
         signal: controller.signal,
       }),
       fetch(`${base}/api/echos/references/tarot-cards?songId=${encodeURIComponent(songId)}`, {
@@ -397,17 +418,29 @@ export default function EchoRecordGarden3DView({
     if (!projectResponse.ok) throw new Error(`Director project failed (${projectResponse.status})`);
     const projectPayload = await projectResponse.json();
     const referencePayload = referenceResponse.ok ? await referenceResponse.json() : { cards: [] };
-    const nextProject = unwrapEchoDirectorProject(projectPayload);
+    const nextProject = projectEchoRecordSelectedDirectorCut(projectPayload)
+      || unwrapEchoDirectorProject(projectPayload);
     if (!nextProject) throw new Error("Director project payload did not include a song");
+    if (
+      latestCut?.id
+      && nextProject.echo_record_garden_director_cut?.id !== latestCut.id
+    ) {
+      throw new Error(`The most recent Director cut (${latestCut.title || latestCut.id}) was not delivered exactly`);
+    }
     const nextReferences = Array.isArray(referencePayload?.cards) ? referencePayload.cards : [];
     const cachedPacket = { project: nextProject, references: nextReferences };
-    projectCacheRef.current.set(songId, cachedPacket);
+    projectCacheRef.current.set(cacheKey, cachedPacket);
     if (requestRef.current !== requestId) return cachedPacket;
     setProject(nextProject);
     setReferenceCards(nextReferences);
-    setNotice(`${nextProject?.song_title || "Record"} is ready for the player.`);
+    const cutTitle = nextProject.echo_record_garden_director_cut?.title || latestCut?.title;
+    setNotice(
+      cutTitle
+        ? `${nextProject?.song_title || "Record"} is ready with the most recent Director cut: ${cutTitle}.`
+        : `${nextProject?.song_title || "Record"} is ready for the player.`,
+    );
     return cachedPacket;
-  }, [apiBase]);
+  }, [apiBase, recordBySongId]);
 
   useEffect(() => () => {
     requestControllerRef.current?.abort();
@@ -745,6 +778,11 @@ export default function EchoRecordGarden3DView({
             ? `${recordAvatarName(placedRecord) || recordTheme(placedRecord).label} · ${compactTime(playback.currentTime)} / ${compactTime(playback.duration || recordDuration(placedRecord))}`
             : "Pick up any circular record or browse the accessible crate below."}
         </small>
+        {project?.echo_record_garden_director_cut?.title && (
+          <small data-testid="echo-record-director-cut">
+            Most recent Director cut · {project.echo_record_garden_director_cut.title}
+          </small>
+        )}
       </aside>
 
       <aside className="echo-record-visual-inspector hapa-panel" data-variant="notch">
@@ -1021,6 +1059,15 @@ function createEchoRecordGardenGame({
   const sceneResources = createLazySundayScene(world);
   const player = createRecordPlayer(world);
   const screens = createAlbumScreens(world);
+  const mediaPool = createScreenMediaPool({
+    apiBase,
+    renderer,
+    diagnostics,
+    onMediaError: (visual) => {
+      diagnostics.lastError = `Media unavailable: ${visual?.title || "album visual"}`;
+      onStatus?.(`${visual?.title || "Album visual"} could not be decoded; its source-labelled fallback remains visible.`);
+    },
+  });
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.88);
@@ -1255,12 +1302,7 @@ function createEchoRecordGardenGame({
 
   const setVisuals = (visuals = [], state = {}) => {
     activeVisuals = visuals.slice(0, SCREEN_COUNT);
-    screens.forEach((screen, index) => {
-      setAlbumScreenVisual(screen, activeVisuals[index] || null, {
-        apiBase,
-        renderer,
-      });
-    });
+    assignAlbumScreenVisuals(screens, activeVisuals, mediaPool);
     visualRecordId = state.activeSongId || visualRecordId;
     recordEntries.forEach((entry, songId) => {
       if (songId === visualRecordId && screens[0]?.mediaResource?.texture) {
@@ -1381,11 +1423,11 @@ function createEchoRecordGardenGame({
     controls.update();
     player.record.visible = Boolean(placedRecordId);
     if (player.record.visible) {
-      const canonicalRecordAngle = echoRecordVinylSpinRadians(framePlayback.currentTime, {
-        rpm: RECORD_RPM,
+      const displayRecordAngle = echoRecordVinylSpinRadians(framePlayback.currentTime, {
+        rpm: ECHO_RECORD_DISPLAY_RPM,
       });
-      diagnostics.recordAngle = canonicalRecordAngle;
-      player.record.rotation.y = framePlayback.reducedMotion ? 0 : canonicalRecordAngle;
+      diagnostics.recordAngle = displayRecordAngle;
+      player.record.rotation.y = framePlayback.reducedMotion ? 0 : displayRecordAngle;
       player.labelRing.rotation.y = player.record.rotation.y;
       player.toneArm.rotation.y = THREE.MathUtils.lerp(
         -0.2,
@@ -1425,10 +1467,17 @@ function createEchoRecordGardenGame({
         textures: Number(renderer.info.memory.textures) || 0,
       };
       diagnostics.activeVideos = screens.filter((screen) => Boolean(screen.mediaResource?.video)).length;
+      diagnostics.bufferedVideos = screens.filter((screen) => (
+        screen.mediaResource?.video
+        && ["ready", "buffering"].includes(screen.mediaResource.mediaState)
+      )).length;
       if (diagnostics.contextState === "restored") diagnostics.contextState = "available";
       canvas.dataset.recordAngle = diagnostics.recordAngle.toFixed(6);
       canvas.dataset.audioTime = diagnostics.audioTime.toFixed(3);
       canvas.dataset.activeVideos = String(diagnostics.activeVideos);
+      canvas.dataset.bufferedVideos = String(diagnostics.bufferedVideos);
+      canvas.dataset.mediaPoolSize = String(diagnostics.mediaPoolSize);
+      canvas.dataset.mediaHardSeeks = String(diagnostics.mediaHardSeeks);
       canvas.dataset.rendererMemory = `${diagnostics.rendererMemory.geometries}:${diagnostics.rendererMemory.textures}`;
     }
   };
@@ -1461,6 +1510,12 @@ function createEchoRecordGardenGame({
       controls.dispose();
       recordEntries.forEach(disposeRecordEntry);
       printedEntries.forEach(disposePrintedCardEntry);
+      screens.forEach((screen) => {
+        if (screen.mediaResource?.poolManaged) mediaPool.release(screen.mediaResource);
+        else disposeScreenMediaResource(screen.mediaResource);
+        screen.mediaResource = null;
+      });
+      mediaPool.dispose();
       screens.forEach(disposeAlbumScreen);
       player.dispose();
       sceneResources.dispose();
@@ -1469,6 +1524,8 @@ function createEchoRecordGardenGame({
       diagnostics.liveGames = Math.max(0, diagnostics.liveGames - 1);
       diagnostics.liveRenderers = Math.max(0, diagnostics.liveRenderers - 1);
       diagnostics.activeVideos = 0;
+      diagnostics.bufferedVideos = 0;
+      diagnostics.mediaPoolSize = 0;
       diagnostics.contextState = diagnostics.liveRenderers ? "available" : "disposed";
       canvas.dataset.rendererState = "disposed";
     },
@@ -1743,61 +1800,223 @@ function createAlbumScreens(world) {
   });
 }
 
-function setAlbumScreenVisual(screen, visual, options) {
-  if (screen.visual?.id === visual?.id && screen.mediaResource) {
-    screen.visual = visual;
-    screen.hitTarget.userData.visual = visual;
+function screenMediaSourceIdentity(visual = {}) {
+  const videoUri = visual.videoUri || (/\.mp4(?:$|\?)/i.test(visual.mediaUri || "") ? visual.mediaUri : "");
+  const imageUri = visual.imageUri || visual.posterUri || (!videoUri ? visual.mediaUri : "");
+  const revision = visual.source?.revisionId
+    || visual.provenance?.referenceRevisionId
+    || visual.provenance?.revisionId
+    || visual.provenance?.contentHash
+    || visual.attachment?.card?.revisionId
+    || visual.attachment?.cardId
+    || "";
+  const mode = visual.clockLocked === false ? "ambient-loop" : "audio-clock";
+  const clipIdentity = mode === "audio-clock"
+    ? [
+        visual.sourceId || visual.mediaId || "",
+        Math.max(0, Number(visual.startSeconds) || 0),
+        Math.max(0, Number(visual.sourceStartSeconds) || 0),
+        Math.max(0, Number(visual.durationSeconds) || 0),
+      ]
+    : [];
+  return {
+    videoUri,
+    imageUri,
+    revision: String(revision),
+    key: JSON.stringify([
+      videoUri ? "video" : imageUri ? "image" : "fallback",
+      videoUri || imageUri || "",
+      String(revision),
+      mode,
+      ...clipIdentity,
+    ]),
+  };
+}
+
+function setScreenVideoPlaying(resource, shouldPlay) {
+  const video = resource?.video;
+  if (!video || resource.mediaState === "disposed" || resource.mediaState === "failed") return;
+  resource.desiredPlaying = Boolean(shouldPlay);
+  if (!resource.desiredPlaying) {
+    video.playbackRate = 1;
+    if (!video.paused) video.pause();
     return;
   }
-  disposeScreenMediaResource(screen.mediaResource);
-  screen.visual = visual;
-  screen.hitTarget.userData.visual = visual;
-  screen.root.userData.visual = visual;
-  if (!visual) {
-    const texture = createVisualTitleTexture({ title: "Place a record", kindLabel: "ECHO SURFACE STANDBY" });
-    screen.mediaResource = { key: "standby", texture, dispose: () => texture.dispose() };
-  } else {
-    screen.mediaResource = createScreenMediaResource(visual, {
-      ...options,
-      fallbackTexture: createVisualTitleTexture(visual),
+  if (!video.paused || resource.playPending || Date.now() < resource.nextPlayAttemptAt) return;
+  resource.diagnostics.mediaPlayRequests += 1;
+  resource.nextPlayAttemptAt = Date.now() + 250;
+  resource.playPending = Promise.resolve(video.play())
+    .catch(() => {
+      resource.nextPlayAttemptAt = Date.now() + 1_000;
+    })
+    .finally(() => {
+      resource.playPending = null;
+      if (!resource.desiredPlaying && !video.paused) video.pause();
     });
-  }
-  screen.screenMaterial.map = screen.mediaResource.texture;
-  screen.screenMaterial.needsUpdate = true;
+}
+
+function createScreenMediaPool({
+  apiBase,
+  renderer,
+  diagnostics,
+  limit = SCREEN_MEDIA_POOL_LIMIT,
+  onMediaError,
+}) {
+  const entries = new Map();
+  let sequence = 0;
+
+  const updateDiagnostics = () => {
+    diagnostics.mediaPoolSize = entries.size;
+    diagnostics.bufferedVideos = [...entries.values()].filter(({ resource }) => (
+      resource.video && ["ready", "buffering"].includes(resource.mediaState)
+    )).length;
+  };
+
+  const trim = () => {
+    if (entries.size <= limit) {
+      updateDiagnostics();
+      return;
+    }
+    const removable = [...entries.values()]
+      .filter((entry) => entry.references === 0)
+      .sort((left, right) => left.lastUsed - right.lastUsed);
+    while (entries.size > limit && removable.length) {
+      const entry = removable.shift();
+      entries.delete(entry.key);
+      entry.resource.dispose();
+    }
+    updateDiagnostics();
+  };
+
+  return {
+    acquire(visual) {
+      const identity = screenMediaSourceIdentity(visual);
+      let entry = entries.get(identity.key);
+      if (!entry) {
+        const resource = createScreenMediaResource(visual, {
+          apiBase,
+          renderer,
+          diagnostics,
+          fallbackTexture: createVisualTitleTexture(visual),
+          onMediaError,
+        });
+        resource.poolManaged = true;
+        entry = {
+          key: identity.key,
+          resource,
+          references: 0,
+          lastUsed: ++sequence,
+        };
+        entries.set(identity.key, entry);
+      }
+      entry.references += 1;
+      entry.lastUsed = ++sequence;
+      updateDiagnostics();
+      return entry.resource;
+    },
+    release(resource) {
+      const entry = resource?.poolManaged ? entries.get(resource.key) : null;
+      if (!entry) {
+        disposeScreenMediaResource(resource);
+        return;
+      }
+      entry.references = Math.max(0, entry.references - 1);
+      entry.lastUsed = ++sequence;
+      if (entry.references === 0) setScreenVideoPlaying(entry.resource, false);
+      trim();
+    },
+    trim,
+    dispose() {
+      entries.forEach(({ resource }) => resource.dispose());
+      entries.clear();
+      updateDiagnostics();
+    },
+  };
+}
+
+function assignAlbumScreenVisuals(screens, visuals, mediaPool) {
+  const assignments = screens.map((screen, index) => {
+    const visual = visuals[index] || null;
+    if (!visual) {
+      if (screen.mediaResource?.key === "standby") {
+        return { visual, resource: screen.mediaResource };
+      }
+      const texture = createVisualTitleTexture({
+        title: "Place a record",
+        kindLabel: "ECHO SURFACE STANDBY",
+      });
+      return {
+        visual,
+        resource: { key: "standby", texture, dispose: () => texture.dispose() },
+      };
+    }
+    const key = screenMediaSourceIdentity(visual).key;
+    if (screen.mediaResource?.key === key) {
+      return { visual, resource: screen.mediaResource };
+    }
+    return { visual, resource: mediaPool.acquire(visual) };
+  });
+
+  screens.forEach((screen, index) => {
+    const assignment = assignments[index];
+    const previous = screen.mediaResource;
+    if (previous !== assignment.resource) mediaPool.release(previous);
+    screen.visual = assignment.visual;
+    screen.mediaResource = assignment.resource;
+    screen.hitTarget.userData.visual = assignment.visual;
+    screen.root.userData.visual = assignment.visual;
+    screen.screenMaterial.map = assignment.resource.texture;
+    screen.screenMaterial.needsUpdate = true;
+  });
+  mediaPool.trim();
 }
 
 function updateAlbumScreen(screen, { playback, elapsed, reducedMotion, focus }) {
   const resource = screen.mediaResource;
   const visual = screen.visual;
-  if (resource?.video && visual) {
+  if (resource?.video && visual && resource.mediaState !== "failed") {
     const video = resource.video;
-    const start = Number(visual.startSeconds || 0);
-    const sourceStart = Number(visual.sourceStartSeconds || 0);
-    const duration = Math.max(0.1, Number(visual.durationSeconds || video.duration || 4));
-    const elapsedInVisual = Math.max(0, playback.currentTime - start);
-    const expected = sourceStart + (visual.clockLocked === false ? elapsedInVisual % duration : Math.min(elapsedInVisual, duration - 0.04));
-    if (Number.isFinite(video.duration) && video.duration > 0 && Math.abs((video.currentTime || 0) - expected) > MEDIA_SYNC_TOLERANCE_SECONDS) {
-      try { video.currentTime = Math.min(video.duration - 0.03, Math.max(0, expected)); } catch {}
+    const plan = echoRecordVideoPlaybackPlan({
+      clockSeconds: playback.currentTime,
+      startSeconds: visual.startSeconds,
+      durationSeconds: visual.durationSeconds || video.duration,
+      sourceStartSeconds: visual.sourceStartSeconds,
+      clockLocked: visual.clockLocked !== false,
+      playbackPlaying: playback.playing,
+      documentHidden: document.hidden,
+      reducedMotion,
+      videoCurrentTime: video.currentTime,
+      videoDuration: video.duration,
+      readyState: video.readyState,
+    });
+    if (
+      plan.shouldSeek
+      && video.readyState >= 1
+      && elapsed - resource.lastHardSeekAt >= MEDIA_HARD_SEEK_COOLDOWN_SECONDS
+    ) {
+      try {
+        video.currentTime = plan.seekSeconds;
+        resource.lastHardSeekAt = elapsed;
+        resource.diagnostics.mediaHardSeeks += 1;
+      } catch {}
     }
-    if (document.hidden) {
-      if (!video.paused) video.pause();
-    } else if (playback.playing && visual.clockLocked !== false) {
-      if (video.paused) video.play().catch(() => {});
-    } else if (!playback.playing && !video.paused) {
-      video.pause();
-    } else if (visual.clockLocked === false && video.paused) {
-      video.play().catch(() => {});
-    }
-    resource.texture.needsUpdate = video.readyState >= 2;
+    video.playbackRate = plan.playbackRate;
+    setScreenVideoPlaying(resource, plan.shouldPlay);
   }
   screen.glow.material.opacity = focus
     ? 0.11 + (reducedMotion ? 0 : Math.sin(elapsed * 1.2) * 0.025)
     : 0.065;
 }
 
-function createScreenMediaResource(visual, { apiBase, renderer, fallbackTexture }) {
-  const videoUri = visual.videoUri || (/\.mp4(?:$|\?)/i.test(visual.mediaUri || "") ? visual.mediaUri : "");
-  const imageUri = visual.imageUri || visual.posterUri || (!videoUri ? visual.mediaUri : "");
+function createScreenMediaResource(visual, {
+  apiBase,
+  renderer,
+  diagnostics,
+  fallbackTexture,
+  onMediaError,
+}) {
+  const identity = screenMediaSourceIdentity(visual);
+  const { videoUri, imageUri } = identity;
   if (videoUri) {
     const video = document.createElement("video");
     video.muted = true;
@@ -1806,24 +2025,98 @@ function createScreenMediaResource(visual, { apiBase, renderer, fallbackTexture 
     video.preload = "auto";
     video.crossOrigin = "anonymous";
     video.src = resolveGardenMediaUri(videoUri, apiBase);
-    const texture = new THREE.VideoTexture(video);
+    const texture = fallbackTexture;
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.minFilter = THREE.LinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.generateMipmaps = false;
-    video.load();
-    return {
-      key: `${visual.id}:${videoUri}`,
+    const fallbackImage = texture.image;
+    const resource = {
+      key: identity.key,
       texture,
       video,
+      diagnostics,
+      mediaState: "loading",
+      desiredPlaying: false,
+      playPending: null,
+      nextPlayAttemptAt: 0,
+      lastHardSeekAt: Number.NEGATIVE_INFINITY,
+      frameCallback: 0,
+      disposed: false,
       dispose() {
+        if (resource.disposed) return;
+        resource.disposed = true;
+        resource.mediaState = "disposed";
+        resource.desiredPlaying = false;
+        video.removeEventListener("loadedmetadata", handleMetadata);
+        video.removeEventListener("loadeddata", handleLoadedData);
+        video.removeEventListener("canplay", handleCanPlay);
+        video.removeEventListener("playing", handlePlaying);
+        video.removeEventListener("waiting", handleWaiting);
+        video.removeEventListener("stalled", handleWaiting);
+        video.removeEventListener("error", handleError);
+        if (resource.frameCallback && video.cancelVideoFrameCallback) {
+          video.cancelVideoFrameCallback(resource.frameCallback);
+        }
         video.pause();
         video.removeAttribute("src");
         video.load();
         texture.dispose();
-        fallbackTexture?.dispose?.();
       },
     };
+    const scheduleFrame = () => {
+      if (resource.disposed || !video.requestVideoFrameCallback || resource.frameCallback) return;
+      resource.frameCallback = video.requestVideoFrameCallback(() => {
+        resource.frameCallback = 0;
+        if (resource.disposed) return;
+        texture.needsUpdate = true;
+        scheduleFrame();
+      });
+    };
+    const markReady = () => {
+      if (resource.disposed || video.readyState < 3) return;
+      resource.mediaState = "ready";
+      texture.image = video;
+      texture.needsUpdate = true;
+      scheduleFrame();
+    };
+    const handleMetadata = () => {
+      const sourceStart = Math.max(0, Number(visual.sourceStartSeconds) || 0);
+      if (sourceStart > 0 && Math.abs((Number(video.currentTime) || 0) - sourceStart) > 0.04) {
+        try { video.currentTime = sourceStart; } catch {}
+      }
+    };
+    const handleLoadedData = () => {
+      if (resource.disposed) return;
+      resource.mediaState = video.readyState >= 3 ? "ready" : "buffering";
+      if (video.readyState >= 3) markReady();
+    };
+    const handleCanPlay = () => markReady();
+    const handlePlaying = () => markReady();
+    const handleWaiting = () => {
+      if (resource.disposed || resource.mediaState === "failed") return;
+      if (resource.mediaState !== "buffering") diagnostics.mediaBufferingTransitions += 1;
+      resource.mediaState = "buffering";
+    };
+    const handleError = () => {
+      if (resource.disposed || resource.mediaState === "failed") return;
+      resource.mediaState = "failed";
+      resource.desiredPlaying = false;
+      if (!video.paused) video.pause();
+      texture.image = fallbackImage;
+      texture.needsUpdate = true;
+      diagnostics.lastError = `Media unavailable: ${visual.title || "album visual"}`;
+      onMediaError?.(visual);
+    };
+    video.addEventListener("loadedmetadata", handleMetadata);
+    video.addEventListener("loadeddata", handleLoadedData);
+    video.addEventListener("canplay", handleCanPlay);
+    video.addEventListener("playing", handlePlaying);
+    video.addEventListener("waiting", handleWaiting);
+    video.addEventListener("stalled", handleWaiting);
+    video.addEventListener("error", handleError);
+    video.load();
+    return resource;
   }
   if (imageUri) {
     const texture = fallbackTexture;
@@ -1843,7 +2136,7 @@ function createScreenMediaResource(visual, { apiBase, renderer, fallbackTexture 
       () => {},
     );
     return {
-      key: `${visual.id}:${imageUri}`,
+      key: identity.key,
       texture,
       dispose() {
         loadedTexture?.dispose?.();
@@ -1852,7 +2145,7 @@ function createScreenMediaResource(visual, { apiBase, renderer, fallbackTexture 
     };
   }
   return {
-    key: `${visual.id}:fallback`,
+    key: identity.key,
     texture: fallbackTexture,
     dispose: () => fallbackTexture.dispose(),
   };

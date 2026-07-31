@@ -5,17 +5,21 @@ import {
   ECHO_RECORD_GARDEN_SCHEMA,
   ECHO_RECORD_GARDEN_SNAPSHOT_SCHEMA,
   ECHO_RECORD_LOCAL_CARD_SCHEMA,
+  ECHO_RECORD_DISPLAY_RPM,
   ECHO_RECORD_RPM,
   ECHO_RECORD_VISUAL_SURFACE_SCHEMA,
   buildEchoRecordVisualSurfaces,
   buildLocalEchoRecordCardProjection,
   echoRecordPerspectiveToken,
+  echoRecordVideoPlaybackPlan,
   echoRecordVinylSpinRadians,
   inferEchoRecordMediaKind,
   normalizeEchoRecordProject,
   normalizeEchoRecordGardenSnapshot,
   normalizeEchoRecordSummaryRows,
+  projectEchoRecordSelectedDirectorCut,
   resolveEchoRecordMediaUri,
+  selectLatestEchoDirectionScriptVariant,
   selectEchoRecordDirectorShots,
   unwrapEchoDirectorProject,
 } from "../src/domain/echo-record-garden.js";
@@ -116,6 +120,88 @@ test("summary rows become deduplicated truth-labelled record models", () => {
   assert.equal(rows[0].provenance.source, "fixture-director");
   assert.equal(rows[0].audio.availability, "routable");
   assert.equal(rows[1].cover.availability, "missing");
+});
+
+test("Record Garden chooses the most recent non-legacy Director cut", () => {
+  const variants = [
+    {
+      id: "legacy-baseline",
+      title: "Legacy Baseline",
+      createdAt: "2026-07-30T13:00:00.000Z",
+      timelineCount: 99,
+    },
+    {
+      id: "recent-balanced",
+      title: "Recent Balanced",
+      createdAt: "2026-07-30T12:00:00.000Z",
+      timelineCount: 4,
+    },
+    {
+      id: "recent-rhythmic",
+      title: "Recent Rhythmic",
+      updatedAt: "malformed-source-date",
+      createdAt: "2026-07-30T12:00:00.000Z",
+      timelineCount: 6,
+    },
+    {
+      id: "newer-failed-cut",
+      title: "Newer Failed Cut",
+      status: "failed",
+      createdAt: "2026-07-30T14:00:00.000Z",
+      timelineCount: 20,
+    },
+    {
+      id: "old-cut",
+      title: "Old Cut",
+      createdAt: "2026-07-10T12:00:00.000Z",
+      timelineCount: 8,
+    },
+  ];
+  const latest = selectLatestEchoDirectionScriptVariant(project({
+    direction_script_variant_summaries: variants,
+  }));
+  assert.equal(latest.id, "recent-rhythmic");
+  assert.equal(latest.strategy, "most-recent-non-legacy");
+  assert.equal(latest.selectionBasis, "latest-ready-non-legacy");
+  assert.equal(latest.tieBreak, "stable-variant-id");
+  assert.equal(latest.candidateCount, 3);
+  assert.equal(latest.tiedLatestCount, 2);
+  assert.equal(latest.legacy, false);
+
+  const record = normalizeEchoRecordProject(project({
+    timeline: undefined,
+    timeline_count: 3,
+    direction_script_variant_summaries: variants,
+  }));
+  assert.equal(record.director.latestCut.id, "recent-rhythmic");
+  assert.equal(record.director.latestCut.timelineCount, 6);
+});
+
+test("the selected recent Director cut becomes the Record Garden playback timeline", () => {
+  const base = project({
+    selected_direction_script_variant_id: "recent-cut",
+    direction_script_variants: [
+      {
+        id: "legacy-baseline",
+        title: "Legacy Baseline",
+        createdAt: "2026-07-29T00:00:00.000Z",
+        timeline: [{ start_sec: 0, end_sec: 4, media_uri: "/media/legacy.mp4" }],
+      },
+      {
+        id: "recent-cut",
+        title: "Most Recent Cut",
+        createdAt: "2026-07-30T20:00:00.000Z",
+        fingerprint: "sha256:recent",
+        timeline: [{ start_sec: 0, end_sec: 4, media_uri: "/media/recent.mp4" }],
+      },
+    ],
+  });
+  const selected = projectEchoRecordSelectedDirectorCut({ music_video_project: base });
+  assert.equal(selected.timeline[0].media_uri, "/media/recent.mp4");
+  assert.equal(selected.echo_record_garden_director_cut.id, "recent-cut");
+  assert.equal(selected.echo_record_garden_director_cut.strategy, "most-recent-non-legacy");
+  assert.equal(selected.echo_record_garden_director_cut.selectionBasis, "exact-variant-id");
+  assert.equal(selected.provenance.directorCutFingerprint, "sha256:recent");
 });
 
 test("perspective tokens and media helpers are deterministic and safe", () => {
@@ -232,12 +318,55 @@ test("visual surfaces combine timeline, references, character, and matching scen
   assert.equal(buildEchoRecordVisualSurfaces({ project: project(), limit: 99 }).length, 2);
 });
 
-test("vinyl rotation is locked to the media clock at 33⅓ RPM", () => {
+test("vinyl rotation stays media-clock-locked at a calmer display speed", () => {
   assert.equal(ECHO_RECORD_RPM, 100 / 3);
+  assert.equal(ECHO_RECORD_DISPLAY_RPM, ECHO_RECORD_RPM / 4);
   assert.ok(Math.abs(echoRecordVinylSpinRadians(1) - (10 * Math.PI / 9)) < 1e-12);
   assert.ok(Math.abs(echoRecordVinylSpinRadians(3, { normalize: false }) - (10 * Math.PI / 3)) < 1e-12);
   assert.ok(Math.abs(echoRecordVinylSpinRadians(18)) < 1e-12);
   assert.equal(echoRecordVinylSpinRadians(0, { phaseRadians: 0.25 }), 0.25);
+  assert.ok(Math.abs(echoRecordVinylSpinRadians(1.8, { rpm: ECHO_RECORD_DISPLAY_RPM }) - (Math.PI / 2)) < 1e-12);
+  assert.ok(Math.abs(echoRecordVinylSpinRadians(7.2, { rpm: ECHO_RECORD_DISPLAY_RPM })) < 1e-12);
+});
+
+test("future Director videos stay paused and ready instead of seek-looping", () => {
+  const future = echoRecordVideoPlaybackPlan({
+    clockSeconds: 3,
+    startSeconds: 10,
+    durationSeconds: 5,
+    playbackPlaying: true,
+    videoCurrentTime: 0,
+    videoDuration: 5,
+    readyState: 4,
+  });
+  assert.equal(future.active, false);
+  assert.equal(future.shouldPlay, false);
+  assert.equal(future.shouldSeek, false);
+
+  const current = echoRecordVideoPlaybackPlan({
+    clockSeconds: 10.2,
+    startSeconds: 10,
+    durationSeconds: 5,
+    playbackPlaying: true,
+    videoCurrentTime: 0.18,
+    videoDuration: 5,
+    readyState: 4,
+  });
+  assert.equal(current.active, true);
+  assert.equal(current.shouldPlay, true);
+  assert.equal(current.shouldSeek, false);
+
+  const buffering = echoRecordVideoPlaybackPlan({
+    clockSeconds: 10.2,
+    startSeconds: 10,
+    durationSeconds: 5,
+    playbackPlaying: true,
+    videoCurrentTime: 0.18,
+    videoDuration: 5,
+    readyState: 2,
+  });
+  assert.equal(buffering.waitingForBuffer, true);
+  assert.equal(buffering.shouldPlay, false);
 });
 
 test("scene snapshots migrate bounded state and reject malformed camera values", () => {
