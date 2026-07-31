@@ -33,7 +33,7 @@ test("blocked and unknown Echo board states cannot be silently reset to todo", (
   });
 });
 
-test("the Echo board UI uses immutable updates and exposes blocked state accessibly", async () => {
+test("the Echo board UI serializes full-board writes and exposes unsupported states accessibly", async () => {
   const source = await readFile(
     new URL("../src/components/HapaEchosView.jsx", import.meta.url),
     "utf8",
@@ -41,9 +41,15 @@ test("the Echo board UI uses immutable updates and exposes blocked state accessi
 
   assert.match(source, /planEchoKanbanManualStatusTransition\(card\.status\)/);
   assert.match(source, /if \(!transition\.allowed\)/);
+  assert.match(source, /boardMutationPendingRef/);
+  assert.match(source, /finally\s*\{/);
   assert.match(source, /lanes:\s*board\.lanes\.map/);
-  assert.match(source, /aria-disabled=\{card\.status === 'blocked'\}/);
+  assert.match(source, /const cardInteractionDisabled = boardMutationPending \|\| !transition\.allowed/);
+  assert.match(source, /const interactionLabel = cardInteractionDisabled/);
+  assert.match(source, /aria-disabled=\{cardInteractionDisabled\}/);
   assert.match(source, /role="button"/);
   assert.match(source, /onKeyDown=\{\(event\) =>/);
+  assert.match(source, /role="status"/);
+  assert.match(source, /aria-live="polite"/);
   assert.doesNotMatch(source, /card\.status = statusCycle\[card\.status\] \|\| 'todo'/);
 });
