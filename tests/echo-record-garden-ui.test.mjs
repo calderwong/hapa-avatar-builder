@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [component, app, hostTargets, adapters, css] = await Promise.all([
+const [component, resolver, app, hostTargets, adapters, css] = await Promise.all([
   readFile(new URL("../src/components/EchoRecordGarden3DView.jsx", import.meta.url), "utf8"),
+  readFile(new URL("../src/domain/echo-record-card-resolution.js", import.meta.url), "utf8"),
   readFile(new URL("../src/App.jsx", import.meta.url), "utf8"),
   readFile(new URL("../src/overcard/hostTargets.js", import.meta.url), "utf8"),
   readFile(new URL("../src/overcard/processAdapters.js", import.meta.url), "utf8"),
@@ -71,23 +72,42 @@ test("the turntable and surfaces share the live audio clock", () => {
 });
 
 test("visual clicks generate explicit Cards without claiming a mint", () => {
-  assert.match(component, /buildLocalEchoRecordCardProjection/);
+  assert.match(component, /createEchoRecordVisualCardResolver/);
   assert.match(component, /Generated attached Card:/);
   assert.match(component, /local, unminted Card projection/);
-  assert.match(component, /truthStatus: card \? "source-card" : "local-unminted-projection"/);
+  assert.match(component, /truthStatus: resolution\.truthStatus/);
+  assert.match(component, /resolution\.mode === "authoritative-edition-print"/);
+  assert.match(resolver, /resolveAuthoritativeTarotSongCardPrint/);
+  assert.match(resolver, /cards-at-time\?timeMs=/);
+  assert.match(resolver, /surface: "echo-record-garden"/);
+  assert.match(resolver, /pending\.has\(requestKey\)/);
+  assert.match(resolver, /mode: "local-unminted-projection"/);
   assert.doesNotMatch(component, /fetch\([^)\n]*\/api\/[^)\n]*mint/i);
+  assert.doesNotMatch(resolver, /\/api\/tarot\/cards/);
   assert.doesNotMatch(component, /confirm mint/i);
 });
 
-test("versioned scene recovery restores a paused record and camera", () => {
-  assert.match(component, /hapa\.echo-record-garden\.snapshot\.v1/);
+test("versioned scene recovery restores the full paused garden state", () => {
+  assert.match(component, /ECHO_RECORD_GARDEN_SNAPSHOT_SCHEMA/);
+  assert.match(component, /schemaVersion: ECHO_RECORD_GARDEN_SNAPSHOT_SCHEMA/);
   assert.match(component, /normalizeEchoRecordGardenSnapshot/);
+  assert.match(component, /reconcileEchoRecordGardenSnapshot/);
   assert.match(component, /placedSongId: value\.placedSongId/);
   assert.match(component, /selectedVisualId: value\.selectedVisualId/);
+  assert.match(component, /crateOrder: Array\.isArray\(value\.crateOrder\)/);
+  assert.match(component, /recordTransforms: value\.recordTransforms/);
+  assert.match(component, /cardJob: value\.cardJob/);
   assert.match(component, /playbackSeconds: playback\.currentTime/);
-  assert.match(component, /game\.restoreSnapshot\(\{ camera: preferences\.camera \}\)/);
-  assert.match(component, /snapshot = \(\) => \(\{/);
+  assert.match(component, /recordTransforms: recordTransformsRef\.current/);
+  assert.match(component, /const snapshot = \(\) => \{/);
+  assert.match(component, /schemaVersion: "hapa\.echo-record-garden\.scene\.v2"/);
   assert.match(component, /restored on the turntable, paused/);
+  assert.match(component, /previous Card request was interrupted/);
+  assert.match(component, /const flushPendingGardenPreferences = useCallback/);
+  assert.match(component, /pendingPreferenceRef\.current = captureGardenPreferences\(\)/);
+  assert.match(component, /if \(persistenceTimerRef\.current\) return/);
+  assert.match(component, /addEventListener\?\.\("pagehide", flushPendingGardenPreferences\)/);
+  assert.match(component, /transform\?\.manipulated === true/);
 });
 
 test("the Three scene owns complete input and renderer lifecycle cleanup", () => {
