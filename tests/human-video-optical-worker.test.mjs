@@ -6,7 +6,7 @@ import {
   upsertHumanVideoAgentReview,
 } from "../src/domain/human-video-agent-review.js";
 import { assertHumanVideoOpticalTextBoundary } from "../src/domain/human-video-optical-boundary.js";
-import { createHumanVideoOpticalReviewFromClaim } from "../src/domain/human-video-optical-worker.js";
+import { createHumanVideoOpticalReviewFromClaim, createHumanVideoOpticalWorkerOutputContract } from "../src/domain/human-video-optical-worker.js";
 
 const frames = ["a", "b", "c"].map((letter, index) => ({
   ordinal: index + 1,
@@ -42,6 +42,8 @@ function rawWorkerResult() {
   return {
     perFrame: frames.map((frame) => ({
       label: frame.role,
+      imagePath: frame.imagePath,
+      sha256: frame.sha256,
       literalObservation: `${frame.role} literal observation authored after direct optical inspection.`,
       dominantPalette: palette,
     })),
@@ -93,6 +95,21 @@ test("vision-only claims require exactly three frames and an explicit signal out
   noSignals.signalOutcome = "none-visible";
   noSignals.observedSignals = [];
   assert.equal(createHumanVideoOpticalReviewFromClaim(job, noSignals).proposal.referenceSignalOutcome, "none-visible");
+});
+
+test("direct optical receipts require immutable frame bindings and an atomic one-video contract", () => {
+  const contract = createHumanVideoOpticalWorkerOutputContract(job);
+  assert.equal(contract.atomicWritePolicy.unit, "one-video");
+  assert.equal(contract.atomicWritePolicy.validateBeforeNextClaim, true);
+  assert.deepEqual(contract.requiredFrames.map((frame) => frame.sha256), frames.map((frame) => frame.sha256));
+
+  const missing = rawWorkerResult();
+  delete missing.perFrame[0].sha256;
+  assert.throws(() => createHumanVideoOpticalReviewFromClaim(job, missing), (error) => error.code === "optical_worker_frame_binding_required");
+
+  const mismatched = rawWorkerResult();
+  mismatched.perFrame[1].imagePath = "/tmp/not-the-claimed-frame.jpg";
+  assert.throws(() => createHumanVideoOpticalReviewFromClaim(job, mismatched), (error) => error.code === "optical_worker_frame_binding_mismatch");
 });
 
 test("vision-only normalization rejects whole-video palettes and relationship/reference output", () => {

@@ -40,7 +40,6 @@ for (const row of rawOptical) {
     if (digest !== frame.sha256) throw new Error(`Frame digest changed: ${frame.imagePath}`);
   }
   const { videoKey: _videoKey, videoName: _videoName, startedAt: _startedAt, completedAt: _completedAt, elapsedSeconds: _elapsedSeconds, packetRecords: _packetRecords, accounting: _accounting, ...rawWorkerResult } = row;
-  rawWorkerResult.frames = (rawWorkerResult.frames || []).map(({ sha256: _sha256, ...frame }) => frame);
   const normalized = createHumanVideoOpticalReviewFromClaim({ ...job, attempt: 1, lease: { workerId: "benchmark-optical", claimedAt: row.startedAt }, schedulerTelemetry: { status: "unavailable", source: "collaboration-runtime" } }, rawWorkerResult, {
     campaignId: "human-enricher-cost-benchmark",
     workerId: "benchmark-optical",

@@ -154,7 +154,7 @@ import {
   frameManifestsEqual,
   summarizeHumanVideoOpticalCampaign,
 } from "../src/domain/human-video-optical-campaign.js";
-import { createHumanVideoOpticalReviewFromClaim } from "../src/domain/human-video-optical-worker.js";
+import { createHumanVideoOpticalReviewFromClaim, createHumanVideoOpticalWorkerOutputContract } from "../src/domain/human-video-optical-worker.js";
 import { normalizeHumanVideoAgentReview } from "../src/domain/human-video-agent-review.js";
 import { buildHumanVideoReferenceCandidatePacket, buildHumanVideoReferenceCardPacket } from "../src/domain/human-video-reference-review.js";
 import { MintLedgerError, createSongCardMintController } from "./song-card-mint-controller.mjs";
@@ -7617,6 +7617,7 @@ function opticalCampaignWorkerPacket(job) {
     reasoningEffort: configuration.reasoningEffort,
     promptVersion: configuration.promptVersion,
     budget: configuration.budget,
+    outputContract: createHumanVideoOpticalWorkerOutputContract(job),
     instructions: {
       pass: "vision-only",
       inspectEveryFrameWithOpticalVisibility: true,
@@ -7625,10 +7626,10 @@ function opticalCampaignWorkerPacket(job) {
       stopAtBudget: true,
       forbiddenInputs: ["Hapa knowledge stores", "Reference Atlas", "songs", "scenes", "Avatar identity search", "web search", "OCR", "automated semantic heuristics"],
       output: {
-        frames: "Return First/Mid/Last literal observations and an independent 3–8 color palette on each frame.",
+        frames: "For each direct inspection, immediately write the exact claimed role, imagePath, sha256, literal observation, and independent 3–8 color palette. Persist and validate this one-video receipt before opening another job.",
         paletteColor: "Each color requires uppercase #RRGGBB, label, dominant|supporting|accent prevalence, and a visible-evidence explanation.",
         proposal: "Return compact description, Quality 1–5 with explanation, categories, tags, director notes, strengths, issues, uncertainty, confidence, visible referenceSignals only, and signalOutcome=observed|none-visible|unknown.",
-        attestation: "Attest that you personally opened and inspected all three claimed images.",
+        attestation: "Attest that you personally opened all three claimed images and wrote their bound evidence during inspection; after-the-fact synthesis or backfill is forbidden.",
       },
     },
   };

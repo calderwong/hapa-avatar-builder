@@ -17,7 +17,7 @@ const TOP_LEVEL_OUTPUT_KEYS = normalizedKeys([
   "categories", "tags", "referenceSignals", "visibleReferenceSignals", "observedSignals", "directorNotes", "director_notes", "strengths", "issues",
   "technicalArtisticIssues", "uncertainty", "confidence", "signalOutcome", "referenceSignalOutcome", "reference_signal_outcome", "reviewerAttestation", "attestation", "reviewer_attestation",
 ]);
-const FRAME_OUTPUT_KEYS = normalizedKeys(["role", "label", "frame", "ordinal", "observation", "literalObservation", "literal_observation", "visualObservation", "description", "palette", "dominantPalette", "dominant_palette", "colors"]);
+const FRAME_OUTPUT_KEYS = normalizedKeys(["role", "label", "frame", "ordinal", "imagePath", "image_path", "path", "sha256", "hash", "observation", "literalObservation", "literal_observation", "visualObservation", "description", "palette", "dominantPalette", "dominant_palette", "colors"]);
 const PALETTE_OUTPUT_KEYS = normalizedKeys(["colors", "uncertainty"]);
 const COLOR_OUTPUT_KEYS = normalizedKeys(["hex", "value", "label", "name", "prevalence", "role", "explanation", "evidence", "whereSeen", "uncertainty"]);
 const QUALITY_OUTPUT_KEYS = normalizedKeys(["value", "score", "grade", "explanation", "technicalUsability", "visualCraft", "narrativeValue", "identityConfidence"]);
@@ -38,6 +38,10 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
   const frames = frameSet.map((claimedFrame, index) => {
     const role = claimedFrame.role || roleAt(index, frameSet.length);
     const source = matchedFrames[index];
+    const echoedPath = text(source.imagePath || source.image_path || source.path, 4_500);
+    const echoedSha256 = text(source.sha256 || source.hash, 240);
+    if (!echoedPath || !echoedSha256) throw workerError("optical_worker_frame_binding_required", `The ${role} frame must echo its immutable claimed imagePath and sha256 in the direct-inspection receipt.`);
+    if (echoedPath !== claimedFrame.imagePath || echoedSha256 !== claimedFrame.sha256) throw workerError("optical_worker_frame_binding_mismatch", `The ${role} frame receipt does not match its claimed imagePath and sha256.`);
     const observation = multiline(source.observation || source.literalObservation || source.literal_observation || source.visualObservation || source.description, 1_200);
     if (!observation) throw workerError("optical_worker_frame_observation_required", `The ${role} frame is missing a literal visual observation.`);
     if (!source.observation && (source.literalObservation || source.literal_observation || source.visualObservation || source.description)) fieldNormalization.push(`frames.${role}.observation`);
@@ -136,6 +140,32 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
       references: [],
     },
     knowledgeComparisons: [],
+  };
+}
+
+export function createHumanVideoOpticalWorkerOutputContract(job = {}) {
+  const frameSet = Array.isArray(job.frames) ? job.frames : [];
+  if (frameSet.length !== 3 || !["first", "mid", "last"].every((role) => frameSet.some((frame) => frame.role === role))) throw workerError("optical_worker_claim_frames_required", "The optical output contract requires exactly one claimed First, Mid, and Last frame.");
+  return {
+    schemaVersion: "hapa.human-video-optical-direct-receipt.v2",
+    atomicWritePolicy: {
+      unit: "one-video",
+      writeAfterDirectInspection: true,
+      validateBeforeNextClaim: true,
+      backfillOrInferenceForbidden: true,
+    },
+    requiredFrames: frameSet.map((frame) => ({
+      role: frame.role,
+      imagePath: frame.imagePath,
+      sha256: frame.sha256,
+      observation: "REQUIRED: literal visible observation written during direct inspection",
+      palette: {
+        colors: "REQUIRED: 3–8 rows of {hex,label,prevalence,explanation}",
+        uncertainty: "REQUIRED: worker-authored visual-estimation limitation",
+      },
+    })),
+    requiredTopLevel: ["description", "quality", "categories", "tags", "referenceSignals", "signalOutcome", "strengths", "issues", "uncertainty", "confidence", "reviewerAttestation"],
+    truthBoundary: "Write and validate this one-video receipt before starting another claim. Never reconstruct missing frame evidence later.",
   };
 }
 

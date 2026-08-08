@@ -13,7 +13,7 @@ Agent output is non-canon and pending-human. A quality score is editorial guidan
 A completed proposal must include:
 
 - one stable Human Enricher video key;
-- every registered keyframe, with a minimum of three distinct screenshots;
+- exactly one registered First, Mid, and Last screenshot;
 - a SHA-256 digest and timestamp-specific literal observation for every frame;
 - a named sub-agent, task, vision-capable model, and explicit optical-inspection attestation;
 - an explained quality grade, visual description, categories/tags, Director Notes, uncertainty, and confidence;
@@ -21,6 +21,8 @@ A completed proposal must include:
 - a visible-signal handoff covering distinctive text, symbols, markings, palette, geometry, costume, objects, composition, and motifs without assigning Hapa Cards.
 
 Automation may enumerate records, extract frames, calculate timestamps, hash files, validate schemas, and persist proposals. It may not assign quality, describe images, identify Avatars, categorize content, select frame palettes, combine them into a video-wide palette, or infer references. Existing OCR, pixel histograms, filename matches, similarity scores, and semantic rankers are excluded as judgment substitutes. Palette hex values are visually estimated editorial metadata rather than colorimetric measurements. Optical workers receive no Hapa knowledge-store or Reference Atlas inputs; reference lookup is a separate pass. The closed output schema rejects relationship/reference fields, unknown fields, `@Avatar` syntax, and identifiers such as `card:*` or `song:*`. A narrower text guard rejects common explicit claims such as “intended reference,” “visually echoes … concept,” and Hapa/Echo match or relationship phrasing. It deliberately allows literal observations that visible lettering says `HAPA` or `ECHO STATE`.
+
+Every claim carries a `hapa.human-video-optical-direct-receipt.v2` template. During direct inspection the worker must echo the claimed frame's exact role, `imagePath`, and `sha256`, then author that frame's observation and independent palette. The worker persists and validates this one-video receipt before opening another job. Missing binding, observations, or palette evidence cannot be reconstructed, inferred, or backfilled after the inspection turn.
 
 That text guard is lexical and cannot prove whether every paraphrase is semantic or literal. The primary isolation boundary is the absence of knowledge inputs, the strict vision-only output schema, the separate digest-bound Reference Pass, and required human review. Literal visible text and symbols remain valid signals; the validator is a protocol guard, not a substitute for human semantic review.
 
