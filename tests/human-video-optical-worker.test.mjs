@@ -50,6 +50,7 @@ function rawWorkerResult() {
     categories: ["optical-test"],
     tags: ["three-frame"],
     observedSignals: ["circular blue marking"],
+    signalOutcome: "observed",
     directorNotes: "Hold the last composition.",
     strengths: ["clear subject"],
     issues: ["soft midpoint"],
@@ -78,6 +79,20 @@ test("claimed worker output is normalized into hash-bound pending-human optical 
   assert.equal(result.review.reviewer.schedulerReceipt.jobId, job.id);
   assert.equal(result.review.reviewer.schedulerReceipt.sessionId, "session-one");
   assert.ok(result.review.reviewer.fieldNormalization.includes("quality.value"));
+});
+
+test("vision-only claims require exactly three frames and an explicit signal outcome", () => {
+  assert.throws(
+    () => createHumanVideoOpticalReviewFromClaim({ ...job, frames: [...frames, { ...frames[2], sha256: `sha256:${"d".repeat(64)}` }] }, rawWorkerResult()),
+    (error) => error.code === "optical_worker_claim_frames_required",
+  );
+  const missingOutcome = rawWorkerResult();
+  delete missingOutcome.signalOutcome;
+  assert.throws(() => createHumanVideoOpticalReviewFromClaim(job, missingOutcome), (error) => error.code === "optical_worker_signal_outcome_required");
+  const noSignals = rawWorkerResult();
+  noSignals.signalOutcome = "none-visible";
+  noSignals.observedSignals = [];
+  assert.equal(createHumanVideoOpticalReviewFromClaim(job, noSignals).proposal.referenceSignalOutcome, "none-visible");
 });
 
 test("vision-only normalization rejects whole-video palettes and relationship/reference output", () => {

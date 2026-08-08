@@ -61,6 +61,28 @@ test("campaign jobs use deterministic frame manifests, cap active work at three,
   assert.equal(claims[0].attempt, 1);
 });
 
+test("campaign claims freeze exact-three inputs and stop completion when the receipt exceeds budget", () => {
+  assert.throws(
+    () => enqueueHumanVideoOpticalCampaignJob(createHumanVideoOpticalCampaignStore(), { ...jobInput, frames: [...frames, { ...frames[2], sha256: `sha256:${"d".repeat(64)}` }] }),
+    (error) => error.code === "optical_campaign_frames_required",
+  );
+  let store = createHumanVideoOpticalCampaignStore({ configuration: { budget: { maxInputTokens: 10, maxOutputTokens: 5, maxTotalTokens: 15, maxWallClockMs: 1_000, maxReasoningEffort: "medium" } } });
+  ({ store } = enqueueHumanVideoOpticalCampaignJob(store, jobInput, { now: "2026-08-03T00:00:00.000Z" }));
+  const claimed = claimHumanVideoOpticalCampaignJob(store, { workerId: "terra-budget" }, { now: "2026-08-03T00:00:00.000Z", leaseId: "lease-budget", leaseMs: 60_000 });
+  const receipt = boundTelemetry(claimed.job, {
+    status: "captured", source: "codex-rollout", sessionId: "session-budget", model: "gpt-5.6-terra", reasoningEffort: "medium", agentPath: "/root/terra-budget",
+    startedAt: "2026-08-03T00:00:00.000Z", completedAt: "2026-08-03T00:00:00.500Z", wallClockMs: 500, directImageViewCalls: 3,
+    inputTokens: 11, cachedInputTokens: 0, outputTokens: 4, reasoningTokens: 0, totalTokens: 15, stopReason: "completed",
+  });
+  const recorded = recordHumanVideoOpticalCampaignTelemetry(claimed.store, { jobId: claimed.job.id, workerId: "terra-budget", attempt: 1, leaseId: "lease-budget", schedulerTelemetry: receipt }, { now: "2026-08-03T00:00:00.500Z" });
+  assert.equal(recorded.job.schedulerTelemetry.budgetExceeded, true);
+  assert.equal(recorded.job.schedulerTelemetry.stopReason, "budget");
+  assert.throws(
+    () => beginHumanVideoOpticalCampaignCompletion(recorded.store, { jobId: claimed.job.id, workerId: "terra-budget", attempt: 1, leaseId: "lease-budget", resultDigest }, { now: "2026-08-03T00:00:00.600Z" }),
+    (error) => error.code === "optical_campaign_budget_exceeded",
+  );
+});
+
 test("campaign jobs retain an exact legacy-review repair target", () => {
   const repair = {
     priorReviewId: "fingerprint:video-one:optical:r1",

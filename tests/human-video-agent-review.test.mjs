@@ -19,6 +19,7 @@ import {
 import { openHumanVideoAgentReviewStore } from "../server/human-video-agent-review-store.mjs";
 import {
   buildHumanVideoReferenceCardPacket,
+  buildHumanVideoReferenceCandidatePacket,
   createHumanVideoReferenceReviewStore,
   normalizeHumanVideoReferenceReview,
   upsertHumanVideoReferenceReview,
@@ -146,6 +147,46 @@ test("Reference Atlas packet profiles widen deliberately without erasing authori
   assert.equal(standard.cards[0].signals.includes("DIRECT"), true);
   assert.equal(standard.cards[0].provenance.sourceRunId, "run:atlas");
   assert.equal(standard.cards[0].sourcePath, "data/echo-reference-research-loop/projected-run.json");
+});
+
+test("reference workers receive deterministic video-specific 5–20 Card packets with bounded accounting", () => {
+  const referenceCards = Array.from({ length: 25 }, (_, index) => ({
+    id: `reference:${String(index).padStart(2, "0")}`,
+    title: index === 7 ? "Blue astrolabe cat" : `Reference ${index}`,
+    publicContext: index === 7 ? "A brass circular instrument beneath blue light." : `Distinct source-backed motif ${index}.`,
+    authority: { evidenceClass: "direct", reviewStatus: "pending-review", canonStatus: "non-canon" },
+    signalLexicon: { literal: index === 7 ? ["blue coat", "cat silhouette", "astrolabe"] : [`motif-${index}`] },
+  }));
+  const base = buildHumanVideoReferenceCardPacket({ referenceCards }, { profile: "echo-reference-cards", maxCards: 25, digest: "sha256:base" });
+  const packet = buildHumanVideoReferenceCandidatePacket(base, opticalReview(), { targetCards: 12 });
+  assert.equal(packet.cardCount, 12);
+  assert.equal(packet.cards[0].id, "reference:07");
+  assert.equal(packet.selection.sourceCardCount, 25);
+  assert.match(packet.selection.packetCacheKey, /^reference-candidates:/);
+
+  const noMatch = {
+    videoKey: "record:video-1",
+    opticalReview: { id: "record:video-1:optical:r1", revision: 1 },
+    packet,
+    reviewer: {
+      agentId: "reference-terra", model: "gpt-5.6-terra", reasoningEffort: "low", referenceInspectionConfirmed: true,
+      budget: { maxInputTokens: 100, maxOutputTokens: 50, maxTotalTokens: 150, maxWallClockMs: 1_000, maxReasoningEffort: "low" },
+      accounting: { status: "captured", source: "test-receipt", inputTokens: 80, outputTokens: 20, totalTokens: 100, wallClockMs: 500, stopReason: "no-confident-match" },
+    },
+    proposal: { status: "none-supported", matches: [], negativeFindings: ["No candidate has enough specific visible evidence."] },
+  };
+  const review = normalizeHumanVideoReferenceReview(noMatch, {}, { allowedCardIds: packet.cards.map((card) => card.id), requireAccounting: true, strictOutcome: true });
+  assert.equal(review.reviewer.accounting.totalTokens, 100);
+  assert.equal(review.reviewer.accounting.stopReason, "no-confident-match");
+  assert.equal(review.packet.cardCount, 12);
+  assert.throws(
+    () => normalizeHumanVideoReferenceReview({ ...noMatch, proposal: { status: "none-supported", negativeFindings: [] } }, {}, { allowedCardIds: packet.cards.map((card) => card.id), requireAccounting: true, strictOutcome: true }),
+    (error) => error.code === "reference_review_no_match_invalid",
+  );
+  assert.throws(
+    () => normalizeHumanVideoReferenceReview({ ...noMatch, reviewer: { ...noMatch.reviewer, accounting: { ...noMatch.reviewer.accounting, inputTokens: 140, totalTokens: 160 } } }, {}, { allowedCardIds: packet.cards.map((card) => card.id), requireAccounting: true, strictOutcome: true }),
+    (error) => error.code === "reference_review_budget_exceeded",
+  );
 });
 
 test("human quality corrections form a bounded calibration profile", () => {

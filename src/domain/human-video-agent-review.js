@@ -83,7 +83,7 @@ export function normalizeHumanVideoAgentReview(input = {}, fallback = {}) {
   const requiredFrameCount = Math.max(3, Math.trunc(number(input.evidence?.requiredFrameCount ?? fallback.evidence?.requiredFrameCount, frames.length || 3)));
   if (status !== "blocked") {
     if (reviewer.opticalInspectionConfirmed !== true) throw reviewError("optical_inspection_attestation_required", "A completed agent review must attest that the reviewer inspected every listed frame with optical visibility.");
-    if (frames.length < 3) throw reviewError("optical_frame_evidence_insufficient", "A completed agent review requires at least three inspected keyframes.");
+    if (frames.length !== 3 || !["first", "mid", "last"].every((role) => frames.some((frame) => frame.role === role))) throw reviewError("optical_frame_evidence_insufficient", "A completed agent review requires exactly one First, Mid, and Last keyframe.");
     if (new Set(frames.map((frame) => frame.sha256)).size < 3) throw reviewError("optical_frame_evidence_not_distinct", "A completed agent review requires three distinct frame hashes.");
     if (frames.length < requiredFrameCount) throw reviewError("registered_frame_coverage_incomplete", `The review addressed ${frames.length} of ${requiredFrameCount} required registered frames.`);
   }
@@ -260,6 +260,19 @@ function normalizeSchedulerReceipt(input = {}) {
     sessionId: clean(input.sessionId, 500),
     completionToken: clean(input.completionToken, 500),
     resultDigest: clean(input.resultDigest, 240),
+    accounting: {
+      status: clean(input.accounting?.status, 80),
+      source: clean(input.accounting?.source, 360),
+      pass: "optical",
+      packetRecords: Math.max(0, Math.trunc(number(input.accounting?.packetRecords, 0))),
+      inputTokens: Math.max(0, Math.trunc(number(input.accounting?.inputTokens, 0))),
+      cachedInputTokens: Math.max(0, Math.trunc(number(input.accounting?.cachedInputTokens, 0))),
+      outputTokens: Math.max(0, Math.trunc(number(input.accounting?.outputTokens, 0))),
+      totalTokens: Math.max(0, Math.trunc(number(input.accounting?.totalTokens, 0))),
+      wallClockMs: Math.max(0, Math.trunc(number(input.accounting?.wallClockMs, 0))),
+      stopReason: clean(input.accounting?.stopReason, 80),
+      budgetExceeded: input.accounting?.budgetExceeded === true,
+    },
   };
 }
 
@@ -299,6 +312,7 @@ function normalizeProposal(input = {}) {
     categories: uniqueStrings(input.categories, 80, 180),
     tags: uniqueStrings(input.tags, 160, 180),
     referenceSignals: uniqueStrings(input.referenceSignals || input.visualSignals || input.visualReferenceAnalysis?.observedSignals, 120, 1_000),
+    referenceSignalOutcome: new Set(["observed", "none-visible", "unknown"]).has(input.referenceSignalOutcome) ? input.referenceSignalOutcome : "unknown",
     avatarRelationships: (Array.isArray(input.avatarRelationships) ? input.avatarRelationships : []).slice(0, 80).map((item) => normalizeRelationship(item, "avatar")),
     references: (Array.isArray(input.references) ? input.references : []).slice(0, 120).map(normalizeReference).filter(Boolean),
     visualReferenceAnalysis: normalizeVisualReferenceAnalysis(input.visualReferenceAnalysis),

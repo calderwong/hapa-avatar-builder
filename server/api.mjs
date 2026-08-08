@@ -156,7 +156,7 @@ import {
 } from "../src/domain/human-video-optical-campaign.js";
 import { createHumanVideoOpticalReviewFromClaim } from "../src/domain/human-video-optical-worker.js";
 import { normalizeHumanVideoAgentReview } from "../src/domain/human-video-agent-review.js";
-import { buildHumanVideoReferenceCardPacket } from "../src/domain/human-video-reference-review.js";
+import { buildHumanVideoReferenceCandidatePacket, buildHumanVideoReferenceCardPacket } from "../src/domain/human-video-reference-review.js";
 import { MintLedgerError, createSongCardMintController } from "./song-card-mint-controller.mjs";
 import { createSongCardRemintStore } from "./song-card-remint-store.mjs";
 import { createSongCardLocalRenderBridge, inspectSongCardRendererBuildIdentity } from "./song-card-local-renderer.mjs";
@@ -505,6 +505,7 @@ const HUMAN_VIDEO_AGENT_REVIEW_PATH = process.env.HAPA_HUMAN_VIDEO_AGENT_REVIEW_
 const HUMAN_VIDEO_AGENT_REVIEW_EVENT_PATH = process.env.HAPA_HUMAN_VIDEO_AGENT_REVIEW_EVENTS || path.join(ROOT, "data/human-video-agent-review-events.ndjson");
 const HUMAN_VIDEO_OPTICAL_CAMPAIGN_PATH = process.env.HAPA_HUMAN_VIDEO_OPTICAL_CAMPAIGN_STORE || path.join(ROOT, "data/human-video-optical-campaign.json");
 const HUMAN_VIDEO_OPTICAL_CAMPAIGN_EVENT_PATH = process.env.HAPA_HUMAN_VIDEO_OPTICAL_CAMPAIGN_EVENTS || path.join(ROOT, "data/human-video-optical-campaign-events.ndjson");
+const humanVideoReferencePacketCache = new Map();
 const HUMAN_VIDEO_REFERENCE_REVIEW_PATH = process.env.HAPA_HUMAN_VIDEO_REFERENCE_REVIEW_STORE || path.join(ROOT, "data/human-video-reference-reviews.json");
 const HUMAN_VIDEO_REFERENCE_REVIEW_EVENT_PATH = process.env.HAPA_HUMAN_VIDEO_REFERENCE_REVIEW_EVENTS || path.join(ROOT, "data/human-video-reference-review-events.ndjson");
 const HUMAN_VIDEO_FRAME_CATALOG_PATH = process.env.HAPA_HUMAN_VIDEO_FRAME_CATALOG
@@ -4002,6 +4003,13 @@ async function route(req, res) {
         maxActiveWorkers: Math.max(1, Math.min(3, Math.trunc(Number(body.maxWorkers || body.maxActiveWorkers || 3) || 3))),
         leaseMs: Math.max(60_000, Math.min(3_600_000, Math.trunc(Number(body.leaseMs || currentStore.configuration.leaseMs || 900_000) || 900_000))),
         promptVersion: "human-enricher-optical-v2",
+        budget: {
+          maxInputTokens: Math.max(1, Math.trunc(Number(body.budget?.maxInputTokens || 40_000))),
+          maxOutputTokens: Math.max(1, Math.trunc(Number(body.budget?.maxOutputTokens || 1_800))),
+          maxTotalTokens: Math.max(1, Math.trunc(Number(body.budget?.maxTotalTokens || 41_800))),
+          maxWallClockMs: Math.max(1_000, Math.trunc(Number(body.budget?.maxWallClockMs || 90_000))),
+          maxReasoningEffort: String(body.budget?.maxReasoningEffort || "medium"),
+        },
       };
       const prepared = await prepareHumanVideoOpticalCampaignPlan(dashboard, currentStore, {
         limit,
@@ -4310,8 +4318,8 @@ async function route(req, res) {
       }
       const packet = await buildHumanVideoReferenceCardPacketSnapshot({
         profile: body.packet?.profile || "echo-reference-cards",
-        maxCards: body.packet?.maxCards || undefined,
-        cardIds: body.packetCardIds || [],
+        opticalReview: video.agentReview,
+        targetCards: body.packet?.selection?.targetCards || 12,
       });
       if (body.packet?.digest !== packet.digest) {
         const error = new Error("The supplied Hapa Card packet is stale or does not match the current bounded packet.");
@@ -4334,10 +4342,13 @@ async function route(req, res) {
           reviewStatusCounts: packet.reviewStatusCounts,
           canonStatusCounts: packet.canonStatusCounts,
           referenceAtlas: packet.referenceAtlas,
+          selection: packet.selection,
         },
       }, {
         agentId: String(req.headers["x-hapa-agent-id"] || body.reviewer?.agentId || "reference-worker").trim().slice(0, 240),
         allowedCardIds: packet.cards.map((card) => card.id),
+        requireAccounting: true,
+        strictOutcome: true,
       });
       res.setHeader("Cache-Control", "no-store");
       sendJson(res, 200, {
@@ -4353,6 +4364,7 @@ async function route(req, res) {
           reviewStatusCounts: packet.reviewStatusCounts,
           canonStatusCounts: packet.canonStatusCounts,
           referenceAtlas: packet.referenceAtlas,
+          selection: packet.selection,
         },
       });
     } catch (error) {
@@ -4403,7 +4415,7 @@ async function route(req, res) {
             },
             evidence: {
               ...(submission.evidence || {}),
-              requiredFrameCount: Math.max(3, video.sourceMetadata?.registeredFrames?.length || 0),
+              requiredFrameCount: 3,
             },
           }, {
             agentId: String(req.headers["x-hapa-agent-id"] || submission.reviewer?.agentId || "vision-subagent").trim().slice(0, 240),
@@ -7261,24 +7273,48 @@ async function buildHumanVideoReferenceCardPacketSnapshot(options = {}) {
     readItemStore(),
     echoReferenceMiningStore.currentRun(),
   ]);
-  const base = buildHumanVideoReferenceCardPacket({
-    avatars: avatarStore.avatars || [],
-    songs: songStore.songs || [],
-    referenceCatalog: songStore.referenceCatalog || [],
-    referenceCards: referenceRun.cards || [],
-    referenceRun,
-    itemCards: itemStore.cards || [],
-  }, {
-    profile: options.profile,
-    maxCards: options.maxCards,
-    cardIds: options.cardIds,
-    createdAt: new Date().toISOString(),
-  });
-  const digest = `sha256:${createHash("sha256").update(JSON.stringify(base.cards)).digest("hex")}`;
-  return { ...base, id: `${base.id}:${digest.slice(-16)}`, digest };
+  const sourceCacheKey = createHash("sha256").update(JSON.stringify({
+    profile: options.profile || "echo-reference-cards",
+    maxCards: options.maxCards || null,
+    cardIds: [...new Set((options.cardIds || []).map((value) => String(value).trim()).filter(Boolean))].sort(),
+    runId: referenceRun.runId || "",
+    runHash: referenceRun.runHash || "",
+    referenceCards: (referenceRun.cards || []).map((card) => [card.id, card.revisionId]),
+    avatars: (avatarStore.avatars || []).map((card) => [card.id, card.updatedAt]),
+    songs: (songStore.songs || []).map((card) => [card.id, card.updatedAt]),
+    items: (itemStore.cards || []).map((card) => [card.id, card.updatedAt]),
+  })).digest("hex");
+  let base = humanVideoReferencePacketCache.get(sourceCacheKey);
+  const cacheHit = Boolean(base);
+  if (!base) {
+    const projected = buildHumanVideoReferenceCardPacket({
+      avatars: avatarStore.avatars || [],
+      songs: songStore.songs || [],
+      referenceCatalog: songStore.referenceCatalog || [],
+      referenceCards: referenceRun.cards || [],
+      referenceRun,
+      itemCards: itemStore.cards || [],
+    }, {
+      profile: options.profile,
+      maxCards: options.maxCards,
+      cardIds: options.cardIds,
+      createdAt: new Date().toISOString(),
+    });
+    const baseDigest = `sha256:${createHash("sha256").update(JSON.stringify(projected.cards)).digest("hex")}`;
+    base = { ...projected, id: `${projected.id}:${baseDigest.slice(-16)}`, digest: baseDigest };
+  }
+  if (!cacheHit) {
+    humanVideoReferencePacketCache.set(sourceCacheKey, base);
+    if (humanVideoReferencePacketCache.size > 12) humanVideoReferencePacketCache.delete(humanVideoReferencePacketCache.keys().next().value);
+  }
+  const selected = options.opticalReview
+    ? buildHumanVideoReferenceCandidatePacket(base, options.opticalReview, { targetCards: options.targetCards || 12 })
+    : base;
+  const digest = `sha256:${createHash("sha256").update(JSON.stringify({ cards: selected.cards, selection: selected.selection || null })).digest("hex")}`;
+  return { ...selected, id: `${selected.id}:${digest.slice(-16)}`, digest, cache: { status: cacheHit ? "hit" : "miss", sourceCacheKey: `sha256:${sourceCacheKey}` } };
 }
 
-function paginateHumanVideoReferenceReviewQueue(dashboard, cardPacket, searchParams) {
+function paginateHumanVideoReferenceReviewQueue(dashboard, sourcePacket, searchParams) {
   const status = String(searchParams.get("status") || "needs-reference").trim().toLowerCase();
   const offset = Math.max(0, Number(searchParams.get("offset") || 0) || 0);
   const limit = Math.max(1, Math.min(100, Number(searchParams.get("limit") || 12) || 12));
@@ -7289,31 +7325,38 @@ function paginateHumanVideoReferenceReviewQueue(dashboard, cardPacket, searchPar
     if (status === "blocked") return video.referenceReview?.status === "blocked";
     return video.referenceReview?.status === status;
   });
-  const items = candidates.slice(offset, offset + limit).map((video) => ({
-    videoKey: video.humanVideoKey,
-    videoId: video.id,
-    videoName: video.name,
-    opticalReview: {
-      id: video.agentReview.id,
-      revision: video.agentReview.revision,
-      frames: video.agentReview.evidence?.frames || [],
-      description: video.agentReview.proposal?.description || "",
-      categories: video.agentReview.proposal?.categories || [],
-      tags: video.agentReview.proposal?.tags || [],
-      referenceSignals: video.agentReview.proposal?.referenceSignals || video.agentReview.proposal?.visualReferenceAnalysis?.observedSignals || [],
-    },
-    referenceReview: video.referenceReview || null,
-    packetReceipt: {
-      id: cardPacket.id,
-      profile: cardPacket.profile,
-      digest: cardPacket.digest,
-      cardCount: cardPacket.cardCount,
-      authorityCounts: cardPacket.authorityCounts,
-      reviewStatusCounts: cardPacket.reviewStatusCounts,
-      canonStatusCounts: cardPacket.canonStatusCounts,
-      referenceAtlas: cardPacket.referenceAtlas,
-    },
-  }));
+  const items = candidates.slice(offset, offset + limit).map((video) => {
+    const cardPacket = buildHumanVideoReferenceCandidatePacket(sourcePacket, video.agentReview, { targetCards: 12 });
+    const digest = `sha256:${createHash("sha256").update(JSON.stringify({ cards: cardPacket.cards, selection: cardPacket.selection })).digest("hex")}`;
+    const packet = { ...cardPacket, id: `${cardPacket.id}:${digest.slice(-16)}`, digest };
+    return {
+      videoKey: video.humanVideoKey,
+      videoId: video.id,
+      videoName: video.name,
+      opticalReview: {
+        id: video.agentReview.id,
+        revision: video.agentReview.revision,
+        frames: video.agentReview.evidence?.frames || [],
+        description: video.agentReview.proposal?.description || "",
+        categories: video.agentReview.proposal?.categories || [],
+        tags: video.agentReview.proposal?.tags || [],
+        referenceSignals: video.agentReview.proposal?.referenceSignals || video.agentReview.proposal?.visualReferenceAnalysis?.observedSignals || [],
+      },
+      referenceReview: video.referenceReview || null,
+      packetReceipt: {
+        id: packet.id,
+        profile: packet.profile,
+        digest: packet.digest,
+        cardCount: packet.cardCount,
+        authorityCounts: packet.authorityCounts,
+        reviewStatusCounts: packet.reviewStatusCounts,
+        canonStatusCounts: packet.canonStatusCounts,
+        referenceAtlas: packet.referenceAtlas,
+        selection: packet.selection,
+      },
+      cardPacket: packet,
+    };
+  });
   return {
     schemaVersion: "hapa.human-video-reference-review-queue.v1",
     generatedAt: new Date().toISOString(),
@@ -7324,7 +7367,7 @@ function paginateHumanVideoReferenceReviewQueue(dashboard, cardPacket, searchPar
       recordedFields: ["model", "reasoningEffort", "parameters"],
       opticalModelIndependent: true,
     },
-    cardPacket,
+    packetPolicy: { targetCards: 12, minCards: 5, maxCards: 20, sourceCardCount: sourcePacket.cardCount, rawCorpusAvailableToWorker: false },
     pagination: { offset, limit, returned: items.length, total: candidates.length, hasMore: offset + items.length < candidates.length, nextOffset: offset + items.length },
     items,
   };
@@ -7513,7 +7556,7 @@ async function isTerminalInvalidMediaVideo(video = null) {
 function isPerFramePaletteCompliantOpticalReview(review = {}) {
   if (review.status === "blocked" || review.reviewer?.opticalInspectionConfirmed !== true) return false;
   const frames = Array.isArray(review.evidence?.frames) ? review.evidence.frames : [];
-  if (frames.length < 3 || new Set(frames.map((frame) => frame.sha256).filter(Boolean)).size < 3) return false;
+  if (frames.length !== 3 || new Set(frames.map((frame) => frame.sha256).filter(Boolean)).size !== 3) return false;
   const roles = new Set(frames.map((frame) => String(frame.role || "").toLowerCase()));
   if (!["first", "mid", "last"].every((role) => roles.has(role))) return false;
   if (Number(review.evidence?.requiredFrameCount || 3) > frames.length || review.evidence?.allRequiredFramesAddressed === false) return false;
@@ -7573,15 +7616,18 @@ function opticalCampaignWorkerPacket(job) {
     requestedModel: configuration.model,
     reasoningEffort: configuration.reasoningEffort,
     promptVersion: configuration.promptVersion,
+    budget: configuration.budget,
     instructions: {
       pass: "vision-only",
       inspectEveryFrameWithOpticalVisibility: true,
       noReferencePass: true,
+      exactFrameCount: 3,
+      stopAtBudget: true,
       forbiddenInputs: ["Hapa knowledge stores", "Reference Atlas", "songs", "scenes", "Avatar identity search", "web search", "OCR", "automated semantic heuristics"],
       output: {
         frames: "Return First/Mid/Last literal observations and an independent 3–8 color palette on each frame.",
         paletteColor: "Each color requires uppercase #RRGGBB, label, dominant|supporting|accent prevalence, and a visible-evidence explanation.",
-        proposal: "Return description, Quality 1–5 with explanation, categories, tags, director notes, strengths, issues, uncertainty, confidence, and visible referenceSignals only.",
+        proposal: "Return compact description, Quality 1–5 with explanation, categories, tags, director notes, strengths, issues, uncertainty, confidence, visible referenceSignals only, and signalOutcome=observed|none-visible|unknown.",
         attestation: "Attest that you personally opened and inspected all three claimed images.",
       },
     },

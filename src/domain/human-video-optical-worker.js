@@ -11,10 +11,11 @@ const FORBIDDEN_OUTPUT_KEYS = new Set([
 
 const TOP_LEVEL_PALETTE_KEYS = new Set(["palette", "overallpalette", "videopalette"]);
 const PREVALENCE = new Set(["dominant", "supporting", "accent"]);
+const SIGNAL_OUTCOMES = new Set(["observed", "none-visible", "unknown"]);
 const TOP_LEVEL_OUTPUT_KEYS = normalizedKeys([
   "frames", "perFrame", "per_frame", "description", "overallDescription", "overall_description", "quality", "qualityExplanation", "quality_explanation",
   "categories", "tags", "referenceSignals", "visibleReferenceSignals", "observedSignals", "directorNotes", "director_notes", "strengths", "issues",
-  "technicalArtisticIssues", "uncertainty", "confidence", "reviewerAttestation", "attestation", "reviewer_attestation",
+  "technicalArtisticIssues", "uncertainty", "confidence", "signalOutcome", "referenceSignalOutcome", "reference_signal_outcome", "reviewerAttestation", "attestation", "reviewer_attestation",
 ]);
 const FRAME_OUTPUT_KEYS = normalizedKeys(["role", "label", "frame", "ordinal", "observation", "literalObservation", "literal_observation", "visualObservation", "description", "palette", "dominantPalette", "dominant_palette", "colors"]);
 const PALETTE_OUTPUT_KEYS = normalizedKeys(["colors", "uncertainty"]);
@@ -27,7 +28,7 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
   assertAllowedWorkerShape(raw);
   assertHumanVideoOpticalTextBoundary(raw);
   const frameSet = Array.isArray(job.frames) ? job.frames : [];
-  if (frameSet.length < 3) throw workerError("optical_worker_claim_frames_required", "The claimed optical job does not contain three registered frames.");
+  if (frameSet.length !== 3) throw workerError("optical_worker_claim_frames_required", "The claimed optical job must contain exactly three registered First/Mid/Last frames.");
   const sourceFrames = frameRows(raw);
   if (sourceFrames.length !== frameSet.length) {
     throw workerError("optical_worker_frame_count_mismatch", `The worker returned ${sourceFrames.length} frame rows for a ${frameSet.length}-frame claim.`);
@@ -37,7 +38,7 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
   const frames = frameSet.map((claimedFrame, index) => {
     const role = claimedFrame.role || roleAt(index, frameSet.length);
     const source = matchedFrames[index];
-    const observation = multiline(source.observation || source.literalObservation || source.literal_observation || source.visualObservation || source.description);
+    const observation = multiline(source.observation || source.literalObservation || source.literal_observation || source.visualObservation || source.description, 1_200);
     if (!observation) throw workerError("optical_worker_frame_observation_required", `The ${role} frame is missing a literal visual observation.`);
     if (!source.observation && (source.literalObservation || source.literal_observation || source.visualObservation || source.description)) fieldNormalization.push(`frames.${role}.observation`);
     const paletteInput = source.palette || source.dominantPalette || source.dominant_palette || source.colors;
@@ -56,12 +57,12 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
   const qualityValue = integer(qualityInput.value ?? qualityInput.score ?? qualityInput.grade, NaN);
   if (!Number.isInteger(qualityValue) || qualityValue < 1 || qualityValue > 5) throw workerError("optical_worker_quality_required", "The worker must return one explained Quality grade from 1 to 5.");
   if (qualityInput.value == null && (qualityInput.score != null || qualityInput.grade != null)) fieldNormalization.push("quality.value");
-  const qualityExplanation = multiline(qualityInput.explanation || raw.qualityExplanation || raw.quality_explanation);
+  const qualityExplanation = multiline(qualityInput.explanation || raw.qualityExplanation || raw.quality_explanation, 800);
   if (!qualityExplanation) throw workerError("optical_worker_quality_explanation_required", "The worker must explain its Quality grade.");
-  const description = multiline(raw.description || raw.overallDescription || raw.overall_description);
+  const description = multiline(raw.description || raw.overallDescription || raw.overall_description, 1_600);
   if (!description) throw workerError("optical_worker_description_required", "The worker must return an overall visual description.");
   if (!raw.description) fieldNormalization.push("description");
-  const attestation = multiline(raw.reviewerAttestation || raw.attestation || raw.reviewer_attestation);
+  const attestation = multiline(raw.reviewerAttestation || raw.attestation || raw.reviewer_attestation, 600);
   if (!attestation) throw workerError("optical_worker_attestation_required", "The worker must attest that it personally inspected every claimed frame.");
   const reviewer = {
     agentId: text(scheduler.workerId || job.lease?.workerId, 240),
@@ -84,8 +85,26 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
       sessionId: text(scheduler.sessionId || job.schedulerTelemetry?.sessionId || "", 500),
       completionToken: text(scheduler.completionToken, 500),
       resultDigest: text(scheduler.resultDigest, 240),
+      accounting: {
+        status: text(job.schedulerTelemetry?.status, 80),
+        source: text(job.schedulerTelemetry?.source, 360),
+        pass: "optical",
+        packetRecords: frameSet.length,
+        inputTokens: integer(job.schedulerTelemetry?.inputTokens, 0),
+        cachedInputTokens: integer(job.schedulerTelemetry?.cachedInputTokens, 0),
+        outputTokens: integer(job.schedulerTelemetry?.outputTokens, 0),
+        totalTokens: integer(job.schedulerTelemetry?.totalTokens, 0),
+        wallClockMs: integer(job.schedulerTelemetry?.wallClockMs, 0),
+        stopReason: text(job.schedulerTelemetry?.stopReason, 80),
+        budgetExceeded: job.schedulerTelemetry?.budgetExceeded === true,
+      },
     },
   };
+  const signalOutcome = text(raw.signalOutcome || raw.referenceSignalOutcome || raw.reference_signal_outcome, 80).toLowerCase();
+  if (!SIGNAL_OUTCOMES.has(signalOutcome)) throw workerError("optical_worker_signal_outcome_required", "The optical worker must explicitly report observed, none-visible, or unknown for visible reference signals.");
+  const referenceSignals = strings(raw.referenceSignals || raw.visibleReferenceSignals || raw.observedSignals, 24, 240);
+  if (signalOutcome === "observed" && !referenceSignals.length) throw workerError("optical_worker_visible_signal_required", "An observed signal outcome requires at least one literal visible signal.");
+  if (signalOutcome === "none-visible" && referenceSignals.length) throw workerError("optical_worker_no_signal_contradiction", "A none-visible outcome cannot also contain visible reference signals.");
   return {
     videoKey: job.videoKey,
     videoId: job.videoId,
@@ -104,13 +123,14 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
         narrativeValue: score(qualityInput.narrativeValue),
         identityConfidence: score(qualityInput.identityConfidence),
       },
-      categories: strings(raw.categories),
-      tags: strings(raw.tags),
-      referenceSignals: strings(raw.referenceSignals || raw.visibleReferenceSignals || raw.observedSignals),
-      directorNotes: multiline(raw.directorNotes || raw.director_notes),
-      strengths: strings(raw.strengths),
-      issues: strings(raw.issues || raw.technicalArtisticIssues),
-      uncertainty: multiline(Array.isArray(raw.uncertainty) ? raw.uncertainty.join("\n") : raw.uncertainty),
+      categories: strings(raw.categories, 12, 120),
+      tags: strings(raw.tags, 24, 120),
+      referenceSignalOutcome: signalOutcome,
+      referenceSignals,
+      directorNotes: multiline(raw.directorNotes || raw.director_notes, 1_200),
+      strengths: strings(raw.strengths, 12, 240),
+      issues: strings(raw.issues || raw.technicalArtisticIssues, 12, 240),
+      uncertainty: multiline(Array.isArray(raw.uncertainty) ? raw.uncertainty.join("\n") : raw.uncertainty, 800),
       confidence: score(raw.confidence),
       avatarRelationships: [],
       references: [],
@@ -245,9 +265,9 @@ function assertKnownKeys(value, allowed, path) {
   }
 }
 function unwrap(input) { return input?.rawWorkerResult || input?.result || input?.review || input || {}; }
-function strings(input) { return [...new Set((Array.isArray(input) ? input : String(input || "").split(/[,\n]+/)).map((value) => text(value, 1_000)).filter(Boolean))]; }
+function strings(input, limit = 24, max = 240) { return [...new Set((Array.isArray(input) ? input : String(input || "").split(/[,\n]+/)).map((value) => text(value, max)).filter(Boolean))].slice(0, limit); }
 function score(value) { const parsed = Number(value); return Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0; }
 function integer(value, fallback) { const parsed = Number(value); return Number.isFinite(parsed) ? Math.trunc(parsed) : fallback; }
 function text(value, max) { return String(value || "").replace(/\0/g, "").trim().slice(0, max); }
-function multiline(value) { return String(value || "").replace(/\0/g, "").replace(/\r\n?/g, "\n").trim().slice(0, 12_000); }
+function multiline(value, max = 2_000) { return String(value || "").replace(/\0/g, "").replace(/\r\n?/g, "\n").trim().slice(0, max); }
 function workerError(code, message, statusCode = 400) { const error = new Error(message); error.code = code; error.statusCode = statusCode; return error; }

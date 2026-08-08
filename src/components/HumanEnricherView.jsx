@@ -442,6 +442,7 @@ export default function HumanEnricherView({ apiBase = "", onNotify = () => {} })
                     <span>{selectedVideo.agentReview.reviewer?.model || "vision model"}</span>
                     <span>{selectedVideo.agentReview.reviewer?.taskId || "task not recorded"}</span>
                     <span>Optical inspection {selectedVideo.agentReview.reviewer?.opticalInspectionConfirmed ? "attested" : "not attested"}</span>
+                    <span>{formatPassAccounting(selectedVideo.agentReview.reviewer?.schedulerReceipt?.accounting, "Optical")}</span>
                   </div>
                   <div className="human-agent-filmstrip">
                     {(selectedVideo.agentReview.evidence?.frames || []).map((frame) => (
@@ -500,6 +501,8 @@ export default function HumanEnricherView({ apiBase = "", onNotify = () => {} })
                     <span>{Object.entries(selectedVideo.referenceReview.packet?.reviewStatusCounts || {}).map(([key, value]) => `${key} ${value}`).join(" · ") || "Review status mix not recorded"}</span>
                     <span>{Object.entries(selectedVideo.referenceReview.packet?.canonStatusCounts || {}).map(([key, value]) => `${key} ${value}`).join(" · ") || "Canon status mix not recorded"}</span>
                     <span>{selectedVideo.referenceReview.packet?.digest}</span>
+                    <span>{selectedVideo.referenceReview.packet?.selection?.sourceCardCount ? `${selectedVideo.referenceReview.packet.selection.sourceCardCount} source Cards → ${selectedVideo.referenceReview.packet.cardCount} candidate packet` : "Candidate source count not recorded"}</span>
+                    <span>{formatPassAccounting({ ...selectedVideo.referenceReview.reviewer?.accounting, packetRecords: selectedVideo.referenceReview.packet?.cardCount }, "Reference")}</span>
                   </div>
                   <p>{(selectedVideo.referenceReview.proposal?.observedSignals || []).join(" · ") || "No reference signals repeated."}</p>
                   <div className="human-relationship-list">
@@ -855,7 +858,7 @@ function normalizeCampaignWorker(input = {}, index = 0) {
     leaseLabel: leaseFreshness.label,
     leaseState: leaseFreshness.state,
     pathLabel: input.agentPath ? `Path ${input.agentPath}` : "Agent path unavailable",
-    telemetryLabel: telemetryStatus ? `Receipt ${telemetryStatus}` : "Receipt status unavailable",
+    telemetryLabel: telemetryStatus ? formatPassAccounting({ ...input.telemetry, ...input.schedulerTelemetry }, "Optical") : "Optical receipt status unavailable",
     updatedLabel: updatedAt && Number.isFinite(Date.parse(updatedAt)) ? `Updated ${formatRelativeTime(new Date(updatedAt))}` : "Update time unavailable",
   };
 }
@@ -939,6 +942,17 @@ function formatRelativeDuration(milliseconds) {
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
   return `${Math.round(minutes / 60)}h`;
+}
+function formatPassAccounting(accounting = {}, label = "Pass") {
+  if (accounting?.status !== "captured") return `${label} accounting unavailable${accounting?.source ? ` · ${accounting.source}` : ""}`;
+  const input = finiteMetric(accounting.inputTokens) ?? 0;
+  const output = finiteMetric(accounting.outputTokens) ?? 0;
+  const total = finiteMetric(accounting.totalTokens) ?? input + output;
+  const elapsed = finiteMetric(accounting.wallClockMs, accounting.elapsedMs);
+  const packet = finiteMetric(accounting.packetRecords);
+  const stopped = accounting.stopReason ? ` · ${accounting.stopReason}` : "";
+  const budget = accounting.budgetExceeded ? " · budget stopped" : "";
+  return `${label}: ${input.toLocaleString()} in + ${output.toLocaleString()} out = ${total.toLocaleString()} total${elapsed != null ? ` · ${formatRelativeDuration(elapsed)}` : ""}${packet != null ? ` · packet ${packet}` : ""}${stopped}${budget}`;
 }
 function Meta({ label, value }) { return <div><dt>{label}</dt><dd>{value || "Not recorded"}</dd></div>; }
 function VideoPoster({ video, apiBase }) {

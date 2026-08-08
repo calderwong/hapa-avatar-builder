@@ -58,7 +58,7 @@ The import command is dry-run unless `--apply` is explicit and backs up an exist
 
 ## Bounded Reference Atlas pass
 
-Reference workers run only after an optical receipt exists. They receive the optical observations and visible-signal handoff plus one exact, digest-bound packet of existing Cards. Model, reasoning effort, and parameters are recorded independently from the optical pass, so reference setups can be compared or replaced without repeating frame inspection.
+Reference workers run only after an optical receipt exists. A deterministic preselector outside the model compares the compact optical handoff with the cached, source-backed Atlas projection, then gives the worker one exact, digest-bound 5–20 Card packet (12 by default). The worker never receives or traverses the raw Hapa/Echo stores or the full 258–1,103 Card source profiles. Model, reasoning effort, hard budget, packet size, accounting source, and stop/no-match outcome are recorded independently from the optical pass, so reference setups can be compared or replaced without repeating frame inspection.
 
 ```sh
 npm run cli -- human-enricher-reference-packet --profile echo-reference-cards --json
@@ -75,7 +75,9 @@ The 2026-08-03 Reference Atlas runtime selects `data/echo-reference-research-loo
 | `echo-reference-exploratory` | 1,103 | all resolved Cards plus 250 explicitly unresolved leads |
 | `echo-core-cards` | 489 | the default 258 plus 157 Song Cards and 74 Avatar Cards |
 
-These counts are discovery evidence for this snapshot, not permanent constants. Every packet carries the selected Atlas run ID/hash, packet digest, evidence-class counts, Card review/canon status, rights/privacy labels, citations, and provenance. A worker may rank or reject supplied Card IDs only; it cannot invent a candidate, convert a proposal into canon, or treat packet inclusion as human approval.
+These counts describe the source profiles available to the deterministic preselector, not worker packet sizes and not permanent constants. Every worker packet carries the selected Atlas run ID/hash, source count, 5–20 candidate count, query and packet digests, cache key, evidence-class counts, Card review/canon status, rights/privacy labels, citations, and provenance. A worker may rank or reject supplied Card IDs only; it cannot invent a candidate, open the source corpus, convert a proposal into canon, or treat packet inclusion as human approval.
+
+Optical jobs are exactly three registered First/Mid/Last frames. The default compact budget is 40,000 input, 1,800 output, 41,800 total tokens, 90 seconds, and at most medium reasoning. Reference defaults are 24,000 input, 1,200 output, 25,200 total tokens, 90 seconds, and at most medium reasoning. Captured receipts that exceed a budget are marked `budget` and cannot silently finalize; unavailable provider receipts remain explicitly unavailable. The UI and event receipts keep input, cached input, output, total, elapsed time, packet records, pass name, stop reason, and no-confident-match outcome separate.
 
 The active preview-first authority receipt currently marks the 853 resolved Cards `approved` for bounded local interpretive use and the 250 unresolved Cards `rejected`/resolved without promotion. All 1,103 remain `non-canon`; public activation and canon promotion are false. Packet receipts expose those status counts and the authority receipt instead of flattening them into one undifferentiated list.
 
