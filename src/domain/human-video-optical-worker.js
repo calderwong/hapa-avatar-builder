@@ -12,7 +12,9 @@ const FORBIDDEN_OUTPUT_KEYS = new Set([
 const TOP_LEVEL_PALETTE_KEYS = new Set(["palette", "overallpalette", "videopalette"]);
 const PREVALENCE = new Set(["dominant", "supporting", "accent"]);
 const SIGNAL_OUTCOMES = new Set(["observed", "none-visible", "unknown"]);
+export const HUMAN_VIDEO_OPTICAL_DIRECT_RECEIPT_SCHEMA = "hapa.human-video-optical-direct-receipt.v2";
 const TOP_LEVEL_OUTPUT_KEYS = normalizedKeys([
+  "schemaVersion", "receiptId", "jobId", "videoKey", "videoId", "videoName", "frameDigest",
   "frames", "perFrame", "per_frame", "description", "overallDescription", "overall_description", "quality", "qualityExplanation", "quality_explanation",
   "categories", "tags", "referenceSignals", "visibleReferenceSignals", "observedSignals", "directorNotes", "director_notes", "strengths", "issues",
   "technicalArtisticIssues", "uncertainty", "confidence", "signalOutcome", "referenceSignalOutcome", "reference_signal_outcome", "reviewerAttestation", "attestation", "reviewer_attestation",
@@ -26,6 +28,7 @@ export function createHumanVideoOpticalReviewFromClaim(job = {}, rawInput = {}, 
   const raw = unwrap(rawInput);
   assertNoForbiddenReferenceFields(raw);
   assertAllowedWorkerShape(raw);
+  assertOptionalRawBinding(raw, job, scheduler);
   assertHumanVideoOpticalTextBoundary(raw);
   const frameSet = Array.isArray(job.frames) ? job.frames : [];
   if (frameSet.length !== 3) throw workerError("optical_worker_claim_frames_required", "The claimed optical job must contain exactly three registered First/Mid/Last frames.");
@@ -147,7 +150,7 @@ export function createHumanVideoOpticalWorkerOutputContract(job = {}) {
   const frameSet = Array.isArray(job.frames) ? job.frames : [];
   if (frameSet.length !== 3 || !["first", "mid", "last"].every((role) => frameSet.some((frame) => frame.role === role))) throw workerError("optical_worker_claim_frames_required", "The optical output contract requires exactly one claimed First, Mid, and Last frame.");
   return {
-    schemaVersion: "hapa.human-video-optical-direct-receipt.v2",
+    schemaVersion: HUMAN_VIDEO_OPTICAL_DIRECT_RECEIPT_SCHEMA,
     atomicWritePolicy: {
       unit: "one-video",
       writeAfterDirectInspection: true,
@@ -165,8 +168,39 @@ export function createHumanVideoOpticalWorkerOutputContract(job = {}) {
       },
     })),
     requiredTopLevel: ["description", "quality", "categories", "tags", "referenceSignals", "signalOutcome", "strengths", "issues", "uncertainty", "confidence", "reviewerAttestation"],
+    requiredFieldShapes: {
+      description: "non-empty string",
+      quality: { value: "required integer 1–5", explanation: "required non-empty string", technicalUsability: "optional number 0–1", visualCraft: "optional number 0–1", narrativeValue: "optional number 0–1", identityConfidence: "optional number 0–1" },
+      categories: "array of strings",
+      tags: "array of strings",
+      referenceSignals: "array of literal visible-signal strings; empty is allowed",
+      signalOutcome: "exactly one of: observed | none-visible | unknown",
+      directorNotes: "optional string",
+      strengths: "array of strings",
+      issues: "array of strings",
+      uncertainty: "string",
+      confidence: "number 0–1",
+      reviewerAttestation: "non-empty string attesting direct inspection of all three claimed frames",
+    },
     truthBoundary: "Write and validate this one-video receipt before starting another claim. Never reconstruct missing frame evidence later.",
   };
+}
+
+function assertOptionalRawBinding(raw, job, scheduler) {
+  const expected = {
+    schemaVersion: HUMAN_VIDEO_OPTICAL_DIRECT_RECEIPT_SCHEMA,
+    receiptId: scheduler.receiptId,
+    jobId: job.id,
+    videoKey: job.videoKey,
+    videoId: job.videoId,
+    videoName: job.videoName,
+    frameDigest: job.frameDigest,
+  };
+  for (const [field, value] of Object.entries(expected)) {
+    if (raw[field] == null || raw[field] === "") continue;
+    if (value == null || value === "") throw workerError("optical_worker_receipt_binding_context_missing", `The worker returned ${field}, but the claim did not provide an expected binding value.`);
+    if (String(raw[field]) !== String(value)) throw workerError("optical_worker_receipt_binding_mismatch", `The worker receipt ${field} does not match the claimed video and lease.`);
+  }
 }
 
 export function assertNoForbiddenReferenceFields(rawInput = {}) {

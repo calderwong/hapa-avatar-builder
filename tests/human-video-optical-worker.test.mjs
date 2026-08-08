@@ -102,6 +102,12 @@ test("direct optical receipts require immutable frame bindings and an atomic one
   assert.equal(contract.atomicWritePolicy.unit, "one-video");
   assert.equal(contract.atomicWritePolicy.validateBeforeNextClaim, true);
   assert.deepEqual(contract.requiredFrames.map((frame) => frame.sha256), frames.map((frame) => frame.sha256));
+  assert.equal(contract.requiredFieldShapes.quality.value, "required integer 1–5");
+  assert.match(contract.requiredFieldShapes.signalOutcome, /observed \| none-visible \| unknown/);
+
+  const bound = { ...rawWorkerResult(), schemaVersion: contract.schemaVersion, jobId: job.id, videoKey: job.videoKey, videoId: job.videoId, videoName: job.videoName, frameDigest: job.frameDigest };
+  assert.doesNotThrow(() => createHumanVideoOpticalReviewFromClaim(job, bound));
+  assert.throws(() => createHumanVideoOpticalReviewFromClaim(job, { ...bound, frameDigest: "sha256:wrong" }), (error) => error.code === "optical_worker_receipt_binding_mismatch");
 
   const missing = rawWorkerResult();
   delete missing.perFrame[0].sha256;
