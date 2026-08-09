@@ -45,8 +45,7 @@ export function createHumanVideoOpticalBenchmarkDispatcherService(options = {}) 
           outputContract: {
             ...createHumanVideoOpticalWorkerOutputContract(sourcePacket.job),
             requiredReceiptEnvelope,
-            allowedPalettePrevalence: ["dominant", "supporting", "accent"],
-            forbiddenTopLevel: ["metadata", "timing", "accounting", "relationships", "references"],
+            forbiddenTopLevel: ["quality", "signals", "strengths", "issues", "uncertainty", "directorNotes", "references", "cards"],
           },
         };
         const durableReceipt = { schemaVersion: "hapa.human-video-optical-benchmark-receipt.v1", id: receiptId, status: "pending", workerId, leaseHash: digest(leaseId), job: transitioned.claim.job, packet, rawResultPath, claimedAt: now, expiresAt, settledAt: null, failure: null, normalizedReview: null };

@@ -12,11 +12,11 @@ const WORK_PHASE_ORDER = new Map([["", -1], ["claimed", 0], ["inspecting", 1], [
 const OPTICAL_FRAME_COUNT = 3;
 const OPTICAL_STOP_REASONS = new Set(["completed", "budget", "unknown", "error"]);
 export const HUMAN_VIDEO_OPTICAL_DEFAULT_BUDGET = Object.freeze({
-  maxInputTokens: 40_000,
-  maxOutputTokens: 1_800,
-  maxTotalTokens: 41_800,
+  maxInputTokens: 24_000,
+  maxOutputTokens: 600,
+  maxTotalTokens: 24_600,
   maxWallClockMs: 90_000,
-  maxReasoningEffort: "medium",
+  maxReasoningEffort: "low",
 });
 
 export function createHumanVideoOpticalCampaignStore(input = {}) {
@@ -472,12 +472,12 @@ function normalizeConfiguration(input = {}) {
 }
 
 function normalizeWorkerConfiguration(input = {}) {
-  const reasoningEffort = clean(input.reasoningEffort || input.effort, 80) || "medium";
+  const reasoningEffort = clean(input.reasoningEffort || input.effort, 80) || "low";
   const configuration = {
-    campaignId: clean(input.campaignId, 500) || "human-enricher-optical-terra-medium",
+    campaignId: clean(input.campaignId, 500) || "human-enricher-optical-minimal-v3",
     model: clean(input.model, 240) || "gpt-5.6-terra",
     reasoningEffort,
-    promptVersion: clean(input.promptVersion, 180) || "human-enricher-optical-v2",
+    promptVersion: clean(input.promptVersion, 180) || "human-enricher-optical-minimal-v3",
     budget: normalizeOpticalBudget(input.budget || input.tokenBudget, reasoningEffort),
     pass: "vision-only",
   };

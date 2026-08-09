@@ -70,7 +70,7 @@ test("campaign claims freeze exact-three inputs and stop completion when the rec
   ({ store } = enqueueHumanVideoOpticalCampaignJob(store, jobInput, { now: "2026-08-03T00:00:00.000Z" }));
   const claimed = claimHumanVideoOpticalCampaignJob(store, { workerId: "terra-budget" }, { now: "2026-08-03T00:00:00.000Z", leaseId: "lease-budget", leaseMs: 60_000 });
   const receipt = boundTelemetry(claimed.job, {
-    status: "captured", source: "codex-rollout", sessionId: "session-budget", model: "gpt-5.6-terra", reasoningEffort: "medium", agentPath: "/root/terra-budget",
+    status: "captured", source: "codex-rollout", sessionId: "session-budget", model: "gpt-5.6-terra", reasoningEffort: "low", agentPath: "/root/terra-budget",
     startedAt: "2026-08-03T00:00:00.000Z", completedAt: "2026-08-03T00:00:00.500Z", wallClockMs: 500, directImageViewCalls: 3,
     inputTokens: 11, cachedInputTokens: 0, outputTokens: 4, reasoningTokens: 0, totalTokens: 15, stopReason: "completed",
   });
@@ -117,7 +117,7 @@ test("only a matching lease can settle a job and submitted work retains schedule
       source: "codex-rollout",
       sessionId: "session-1",
       model: "gpt-5.6-terra",
-      reasoningEffort: "medium",
+      reasoningEffort: "low",
       agentPath: "/root/terra-1",
       startedAt: "2026-08-03T00:00:00.100Z",
       completedAt: "2026-08-03T00:00:00.900Z",
@@ -179,7 +179,7 @@ test("campaign summaries distinguish bound receipts from legacy captured telemet
   const claimed = claimHumanVideoOpticalCampaignJob(store, { workerId: "terra-bound" }, { now: "2026-08-03T00:00:00.000Z" });
   const leaseInput = { jobId: claimed.job.id, attempt: claimed.job.attempt, workerId: claimed.job.lease.workerId, leaseId: claimed.job.lease.leaseId };
   const telemetry = boundTelemetry(claimed.job, {
-    status: "captured", source: "codex-rollout", sessionId: "session-bound", model: "gpt-5.6-terra", reasoningEffort: "medium", agentPath: "/root/terra-bound",
+    status: "captured", source: "codex-rollout", sessionId: "session-bound", model: "gpt-5.6-terra", reasoningEffort: "low", agentPath: "/root/terra-bound",
     startedAt: "2026-08-03T00:00:00.100Z", completedAt: "2026-08-03T00:00:00.900Z", wallClockMs: 800, directImageViewCalls: 3,
     inputTokens: 12, cachedInputTokens: 4, outputTokens: 8, reasoningTokens: 3, totalTokens: 20,
   });
@@ -368,7 +368,7 @@ test("captured scheduler telemetry truthfully confirms every registered frame an
   await service.progress({ ...leaseInput, phase: "inspecting", currentFrameOrdinal: 2, completedFrameOrdinals: [1] });
   now = "2026-08-03T00:00:02.000Z";
   const telemetry = boundTelemetry(claimed.job, {
-    status: "captured", source: "codex-rollout", sessionId: "session-progress", model: "gpt-5.6-terra", reasoningEffort: "medium", agentPath: "/root/terra-receipt",
+    status: "captured", source: "codex-rollout", sessionId: "session-progress", model: "gpt-5.6-terra", reasoningEffort: "low", agentPath: "/root/terra-receipt",
     startedAt: "2026-08-03T00:00:01.000Z", completedAt: "2026-08-03T00:00:02.000Z", wallClockMs: 1_000, directImageViewCalls: 3,
     inputTokens: 10, cachedInputTokens: 4, outputTokens: 2, reasoningTokens: 1, totalTokens: 12,
   });

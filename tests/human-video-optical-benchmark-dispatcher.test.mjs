@@ -6,8 +6,14 @@ import path from "node:path";
 import { createHumanVideoOpticalBenchmarkDispatcherService } from "../server/human-video-optical-benchmark-dispatcher.mjs";
 
 const frames = ["first", "mid", "last"].map((role, index) => ({ ordinal: index + 1, role, timestampSeconds: index, normalizedPosition: index / 2, imagePath: `/tmp/${role}.jpg`, sha256: `sha256:${String(index + 1).repeat(64)}` }));
-const palette = { colors: [{ hex: "#102030", label: "dark", prevalence: "dominant", explanation: "background" }, { hex: "#A0B0C0", label: "light", prevalence: "supporting", explanation: "subject" }, { hex: "#D08040", label: "warm", prevalence: "accent", explanation: "highlight" }], uncertainty: "Visual estimate." };
-const validRaw = { frames: frames.map((frame) => ({ role: frame.role, imagePath: frame.imagePath, sha256: frame.sha256, observation: `${frame.role} observation`, palette })), description: "Three-frame sequence.", quality: { value: 3, explanation: "Usable." }, categories: [], tags: [], referenceSignals: [], signalOutcome: "none-visible", directorNotes: "", strengths: [], issues: [], uncertainty: "Three stills only.", confidence: 0.8, reviewerAttestation: "I directly inspected all three frames and wrote each row during inspection." };
+const validRaw = {
+  description: "A centered subject moves through three clearly differentiated compositions, shifting from a dark opening frame to a brighter middle and a warm final image.",
+  palettes: {
+    first: ["#102030", "#405060", "#8090A0"],
+    middle: ["#182838", "#607080", "#C08040"],
+    last: ["#203040", "#A0B0C0", "#D08040"],
+  },
+};
 
 function boundRaw(claim, overrides = {}) {
   return { ...structuredClone(validRaw), ...claim.packet.outputContract.requiredReceiptEnvelope, ...overrides };
@@ -33,7 +39,7 @@ test("dispatcher creates pending receipts, blocks overlapping claims, accepts ce
 
   const second = await service.claim("worker-a", "2026-08-08T00:00:04.000Z");
   const invalid = boundRaw(second.claim);
-  delete invalid.frames[0].sha256;
+  delete invalid.palettes.first;
   await writeFile(second.claim.rawResultPath, JSON.stringify(invalid));
   const failed = await service.submit({ receiptId: second.claim.receiptId, workerId: "worker-a", leaseId: second.claim.leaseId }, "2026-08-08T00:00:05.000Z");
   assert.equal(failed.accepted, false);

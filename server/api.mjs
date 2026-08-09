@@ -4018,18 +4018,18 @@ async function route(req, res) {
       const currentReviewStore = await humanVideoAgentReviewStore.read();
       const currentReviewCoverage = summarizeHumanVideoOpticalReviewCoverage(currentReviewStore.reviews, dashboard.summary.videos);
       const configuration = {
-        campaignId: String(body.campaignId || currentStore.configuration.campaignId || "human-enricher-optical-terra-medium"),
+        campaignId: String(body.campaignId || "human-enricher-optical-minimal-v3"),
         model: String(body.model || currentStore.configuration.model || "gpt-5.6-terra"),
-        reasoningEffort: String(body.effort || body.reasoningEffort || currentStore.configuration.reasoningEffort || "medium"),
+        reasoningEffort: String(body.effort || body.reasoningEffort || "low"),
         maxActiveWorkers: Math.max(1, Math.min(3, Math.trunc(Number(body.maxWorkers || body.maxActiveWorkers || 3) || 3))),
         leaseMs: Math.max(60_000, Math.min(3_600_000, Math.trunc(Number(body.leaseMs || currentStore.configuration.leaseMs || 900_000) || 900_000))),
-        promptVersion: "human-enricher-optical-v2",
+        promptVersion: "human-enricher-optical-minimal-v3",
         budget: {
-          maxInputTokens: Math.max(1, Math.trunc(Number(body.budget?.maxInputTokens || 40_000))),
-          maxOutputTokens: Math.max(1, Math.trunc(Number(body.budget?.maxOutputTokens || 1_800))),
-          maxTotalTokens: Math.max(1, Math.trunc(Number(body.budget?.maxTotalTokens || 41_800))),
+          maxInputTokens: Math.max(1, Math.trunc(Number(body.budget?.maxInputTokens || 24_000))),
+          maxOutputTokens: Math.max(1, Math.trunc(Number(body.budget?.maxOutputTokens || 600))),
+          maxTotalTokens: Math.max(1, Math.trunc(Number(body.budget?.maxTotalTokens || 24_600))),
           maxWallClockMs: Math.max(1_000, Math.trunc(Number(body.budget?.maxWallClockMs || 90_000))),
-          maxReasoningEffort: String(body.budget?.maxReasoningEffort || "medium"),
+          maxReasoningEffort: String(body.budget?.maxReasoningEffort || "low"),
         },
       };
       const prepared = await prepareHumanVideoOpticalCampaignPlan(dashboard, currentStore, {
@@ -7418,17 +7418,15 @@ function paginateHumanVideoAgentReviewQueue(dashboard, searchParams) {
     },
     duration: video.duration,
     registeredFrames: video.sourceMetadata?.registeredFrames || [],
-    qualityCalibration: dashboard.qualityCalibration,
     instructions: {
       requiredCapability: "optical-image-input",
-      minimumFrameCount: 3,
-      inspectEveryRegisteredFrame: true,
+      exactFrameCount: 3,
+      inspectRoles: ["first", "middle", "last"],
       semanticAutomationAllowed: false,
-      applyHumanQualityCalibrationAsBoundedPrior: true,
-      passBoundary: "Optical only: literal observations, quality, description, categories, tags, a separate visually estimated palette for each First/Mid/Last frame, director-use notes, and visible reference signals.",
+      passBoundary: "Optical only: one overall description and one concise #RRGGBB palette for each First/Middle/Last frame.",
       forbiddenInputs: ["raw Hapa knowledge stores", "song catalog search", "scene search", "Avatar identity search", "worker-invented reference candidates"],
-      paletteRequirement: { scope: "per-inspected-frame", requiredFrameRoles: ["first", "mid", "last"], minimumColorsPerFrame: 3, maximumColorsPerFrame: 8, format: "#RRGGBB", method: "vision-agent-estimate", wholeVideoPaletteForbidden: true },
-      referenceSignalsToRecordForLaterWorker: ["symbols", "markings", "visible text", "palette", "geometry", "costume", "objects", "composition", "recurring motifs"],
+      paletteRequirement: { scope: "per-inspected-frame", requiredFrameRoles: ["first", "middle", "last"], minimumColorsPerFrame: 3, maximumColorsPerFrame: 5, format: "#RRGGBB", method: "vision-agent-estimate", wholeVideoPaletteForbidden: true },
+      outputShape: { description: "string", palettes: { first: ["#RRGGBB"], middle: ["#RRGGBB"], last: ["#RRGGBB"] } },
     },
   }));
   return {
@@ -7436,10 +7434,9 @@ function paginateHumanVideoAgentReviewQueue(dashboard, searchParams) {
     generatedAt: new Date().toISOString(),
     status,
     summary: dashboard.summary,
-    qualityCalibration: dashboard.qualityCalibration,
     pagination: { offset, limit, returned: items.length, total: candidates.length, hasMore: offset + items.length < candidates.length, nextOffset: offset + items.length },
     items,
-    truthBoundary: "Queue automation may enumerate, extract, and hash frames only. Optical workers inspect frames but do not search or assign Hapa references; the separate reference queue receives bounded Card packets.",
+    truthBoundary: "Queue automation may enumerate, extract, and hash frames only. Optical workers receive exactly First/Middle/Last and return only one description plus three concise palettes.",
   };
 }
 
@@ -7473,7 +7470,6 @@ async function prepareHumanVideoOpticalCampaignPlan(dashboard, campaignStore, op
             sourcePath: video.sourcePath || "",
           },
           frames,
-          qualityCalibration: dashboard.qualityCalibration,
           repair: isRepairableLegacyOpticalReview(video.agentReview) ? {
             priorReviewId: video.agentReview.id,
             priorRevision: video.agentReview.revision,
@@ -7585,11 +7581,7 @@ function isPerFramePaletteCompliantOpticalReview(review = {}) {
     const colors = Array.isArray(frame.palette?.colors) ? frame.palette.colors : [];
     return colors.length >= 3
       && colors.length <= 8
-      && Boolean(frame.palette?.uncertainty)
       && colors.every((color) => /^#[A-F0-9]{6}$/.test(String(color?.hex || ""))
-        && Boolean(color?.label)
-        && new Set(["dominant", "supporting", "accent"]).has(color?.prevalence)
-        && Boolean(color?.explanation)
         && color?.evidenceFrameHashes?.[0] === frame.sha256);
   });
 }
@@ -7627,7 +7619,6 @@ function opticalCampaignWorkerPacket(job) {
     videoName: job.videoName,
     frameDigest: job.frameDigest,
     frames: job.frames,
-    qualityCalibration: job.qualityCalibration,
     repair: job.repair?.priorReviewId ? {
       required: true,
       priorReviewId: job.repair.priorReviewId,
@@ -7645,12 +7636,11 @@ function opticalCampaignWorkerPacket(job) {
       noReferencePass: true,
       exactFrameCount: 3,
       stopAtBudget: true,
-      forbiddenInputs: ["Hapa knowledge stores", "Reference Atlas", "songs", "scenes", "Avatar identity search", "web search", "OCR", "automated semantic heuristics"],
+      forbiddenInputs: ["Hapa knowledge stores", "Reference Atlas", "Card packets", "songs", "scenes", "Avatar identity search", "web search", "OCR", "automated semantic heuristics", "examples", "quality calibration"],
       output: {
-        frames: "For each direct inspection, immediately write the exact claimed role, imagePath, sha256, literal observation, and independent 3–8 color palette. Persist and validate this one-video receipt before opening another job.",
-        paletteColor: "Each color requires uppercase #RRGGBB, label, dominant|supporting|accent prevalence, and a visible-evidence explanation.",
-        proposal: "Return compact description, Quality 1–5 with explanation, categories, tags, director notes, strengths, issues, uncertainty, confidence, visible referenceSignals only, and signalOutcome=observed|none-visible|unknown.",
-        attestation: "Attest that you personally opened all three claimed images and wrote their bound evidence during inspection; after-the-fact synthesis or backfill is forbidden.",
+        exactShape: { description: "string", palettes: { first: ["#RRGGBB"], middle: ["#RRGGBB"], last: ["#RRGGBB"] } },
+        description: "Write one strong overall visual description grounded only in the three supplied frames.",
+        palettes: "Return 3–5 distinct uppercase #RRGGBB values for First, Middle, and Last. Do not add labels, explanations, or uncertainty prose.",
       },
     },
   };

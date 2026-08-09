@@ -28,7 +28,10 @@ test("Human Enricher exposes independently refreshed, truth-bounded agent teleme
   assert.match(source, /outputTokens/);
   assert.match(source, /packetRecords/);
   assert.match(source, /budget stopped/);
-  assert.match(source, /source Cards →/);
+  assert.match(source, /MINIMAL OPTICAL PASS/);
+  assert.match(source, /Overall description/);
+  assert.match(source, /First · Middle · Last/);
+  assert.doesNotMatch(source, /REFERENCE PASS · BOUNDED HAPA CARDS/);
   assert.match(source, /\["first", "mid", "last"\]/);
   assert.match(css, /\.human-agent-telemetry\s*\{/);
   assert.match(css, /\.human-agent-worker-grid\s*\{/);

@@ -71,7 +71,7 @@ function opticalReview(overrides = {}) {
   };
 }
 
-test("completed proposals require optical attestation and three distinct hash-bound frame observations", () => {
+test("completed proposals require optical attestation and three distinct hash-bound frame palettes", () => {
   const review = normalizeHumanVideoAgentReview(opticalReview());
   assert.equal(review.evidence.inspectedFrameCount, 3);
   assert.equal(review.evidence.semanticJudgmentAutomation, false);
@@ -90,8 +90,7 @@ test("completed proposals require optical attestation and three distinct hash-bo
   assert.throws(() => upsertHumanVideoAgentReview(createHumanVideoAgentReviewStore(), opticalReview({ proposal: { ...opticalReview().proposal, references: [{ id: "same-sky" }] } })), (error) => error.code === "reference_fields_require_reference_pass");
   assert.throws(() => upsertHumanVideoAgentReview(createHumanVideoAgentReviewStore(), opticalReview({ proposal: { ...opticalReview().proposal, referenceSignals: ["This matches Hapa Card X."] } })), (error) => error.code === "agent_review_knowledge_claim_forbidden");
   assert.throws(() => upsertHumanVideoAgentReview(createHumanVideoAgentReviewStore(), opticalReview({ evidence: { frames: opticalReview().evidence.frames.map((frame, index) => index === 1 ? { ...frame, palette: { colors: [] } } : frame) } })), (error) => error.code === "optical_frame_palette_required");
-  assert.throws(() => upsertHumanVideoAgentReview(createHumanVideoAgentReviewStore(), opticalReview({ evidence: { frames: opticalReview().evidence.frames.map((frame, index) => index === 1 ? { ...frame, palette: { ...frame.palette, uncertainty: "" } } : frame) } })), (error) => error.code === "optical_frame_palette_required");
-  assert.throws(() => upsertHumanVideoAgentReview(createHumanVideoAgentReviewStore(), opticalReview({ evidence: { frames: opticalReview().evidence.frames.map((frame, index) => index === 1 ? { ...frame, palette: { ...frame.palette, colors: frame.palette.colors.map((color, colorIndex) => colorIndex === 0 ? { ...color, prevalence: "" } : color) } } : frame) } })), (error) => error.code === "optical_frame_palette_required");
+  assert.doesNotThrow(() => upsertHumanVideoAgentReview(createHumanVideoAgentReviewStore(), opticalReview({ evidence: { frames: opticalReview().evidence.frames.map((frame) => ({ ...frame, observation: "", palette: { colors: frame.palette.colors.map(({ hex }) => ({ hex })) } })) } })));
 });
 
 test("reference workers are independently configured and may select only supplied Hapa Cards", () => {
@@ -327,25 +326,25 @@ test("cross-process review locking preserves a concurrent human decision over an
   assert.equal(outcomes.some((outcome) => outcome.status === "fulfilled"), true);
 });
 
-test("UI, API, CLI, and node discovery expose optical and bounded Reference Atlas passes", async () => {
+test("UI, API, CLI, and node discovery expose the minimal optical contract", async () => {
   const [ui, api, cli, nodeManifest] = await Promise.all([
     readFile(new URL("../src/components/HumanEnricherView.jsx", import.meta.url), "utf8"),
     readFile(new URL("../server/api.mjs", import.meta.url), "utf8"),
     readFile(new URL("../cli/avatar-builder.mjs", import.meta.url), "utf8"),
     readFile(new URL("../hapa-node.json", import.meta.url), "utf8"),
   ]);
-  assert.match(ui, /OPTICAL PASS · NO KNOWLEDGE SEARCH/);
-  assert.match(ui, /Use as editable draft/);
-  assert.match(ui, /Append suggestions/);
+  assert.match(ui, /MINIMAL OPTICAL PASS/);
+  assert.match(ui, /Use description/);
+  assert.match(ui, /Append description/);
   assert.match(ui, /Reject proposal/);
-  assert.match(ui, /REFERENCE PASS · BOUNDED HAPA CARDS/);
+  assert.doesNotMatch(ui, /REFERENCE PASS · BOUNDED HAPA CARDS/);
   assert.match(ui, /frame\.role/);
   assert.match(ui, /human-frame-palette/);
-  assert.match(ui, /no Cards assigned here/);
+  assert.match(ui, /returned no score, tags, diagnosis, notes, signals, references, or Card matches/);
   assert.match(ui, /setTimeout\(\(\) => save\(\), 350\)/);
   assert.match(ui, /if \(saveState === "dirty" && !\(await save\(\)\)\) return/);
   assert.doesNotMatch(ui, /Save human enrichment/);
-  assert.match(ui, /agentReview\?\.proposal\?\.quality\?\.value/);
+  assert.doesNotMatch(ui, /agentReview\?\.proposal\?\.quality\?\.value/);
   assert.match(ui, /review: reviewFilter/);
   assert.match(ui, /get\("review"\)/);
   assert.match(api, /\/api\/human-enricher\/agent-reviews/);
@@ -370,6 +369,8 @@ test("UI, API, CLI, and node discovery expose optical and bounded Reference Atla
   assert.match(api, /echoReferenceMiningStore\.currentRun\(\)/);
   assert.match(api, /forbiddenInputs/);
   assert.match(api, /wholeVideoPaletteForbidden/);
+  assert.match(api, /human-enricher-optical-minimal-v3/);
+  assert.match(api, /palettes: \{ first: \["#RRGGBB"\], middle: \["#RRGGBB"\], last: \["#RRGGBB"\] \}/);
   assert.match(cli, /human-enricher-agent-queue/);
   assert.match(cli, /human-enricher-agent-submit/);
   assert.match(cli, /human-enricher-agent-decision/);
