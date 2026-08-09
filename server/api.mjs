@@ -150,6 +150,7 @@ import { openHumanVideoEnrichmentStore } from "./human-video-enrichment-store.mj
 import { openHumanVideoAgentReviewStore } from "./human-video-agent-review-store.mjs";
 import { openHumanVideoOpticalCampaignStore } from "./human-video-optical-campaign-store.mjs";
 import { openHumanVideoReferenceReviewStore } from "./human-video-reference-review-store.mjs";
+import { openHumanVideoBenchmarkComparison } from "./human-video-benchmark-comparison.mjs";
 import {
   frameManifestsEqual,
   summarizeHumanVideoOpticalCampaign,
@@ -508,6 +509,7 @@ const HUMAN_VIDEO_OPTICAL_CAMPAIGN_EVENT_PATH = process.env.HAPA_HUMAN_VIDEO_OPT
 const humanVideoReferencePacketCache = new Map();
 const HUMAN_VIDEO_REFERENCE_REVIEW_PATH = process.env.HAPA_HUMAN_VIDEO_REFERENCE_REVIEW_STORE || path.join(ROOT, "data/human-video-reference-reviews.json");
 const HUMAN_VIDEO_REFERENCE_REVIEW_EVENT_PATH = process.env.HAPA_HUMAN_VIDEO_REFERENCE_REVIEW_EVENTS || path.join(ROOT, "data/human-video-reference-review-events.ndjson");
+const HUMAN_VIDEO_BENCHMARK_COMPARISON_ROOT = process.env.HAPA_HUMAN_VIDEO_BENCHMARK_ROOT || "";
 const HUMAN_VIDEO_FRAME_CATALOG_PATH = process.env.HAPA_HUMAN_VIDEO_FRAME_CATALOG
   || path.join(ROOT, "artifacts/echo-video-enrichment-v1/catalog.sqlite3");
 const HUMAN_VIDEO_FRAME_ROOT = process.env.HAPA_HUMAN_VIDEO_FRAME_ROOT
@@ -532,6 +534,10 @@ const humanVideoOpticalCampaignStore = openHumanVideoOpticalCampaignStore({
 const humanVideoReferenceReviewStore = openHumanVideoReferenceReviewStore({
   filePath: HUMAN_VIDEO_REFERENCE_REVIEW_PATH,
   eventPath: HUMAN_VIDEO_REFERENCE_REVIEW_EVENT_PATH,
+});
+const humanVideoBenchmarkComparison = openHumanVideoBenchmarkComparison({
+  root: HUMAN_VIDEO_BENCHMARK_COMPARISON_ROOT,
+  runId: "human-enricher-mechanical-benchmark",
 });
 const humanVideoFrameCatalog = openHumanVideoFrameCatalog({
   databasePath: HUMAN_VIDEO_FRAME_CATALOG_PATH,
@@ -3948,6 +3954,21 @@ async function route(req, res) {
       sendJson(res, Number(error?.statusCode || 500), {
         ok: false,
         error: error?.code || "human_enricher_load_failed",
+        message: error?.message || String(error),
+      });
+    }
+    return;
+  }
+
+  if (pathname === "/api/human-enricher/benchmark-comparison" && req.method === "GET") {
+    try {
+      res.setHeader("Cache-Control", "no-store");
+      const dashboard = await buildHumanVideoEnricherDashboard();
+      sendJson(res, 200, await humanVideoBenchmarkComparison.read(dashboard.videos));
+    } catch (error) {
+      sendJson(res, Number(error?.statusCode || 500), {
+        ok: false,
+        error: error?.code || "human_video_benchmark_comparison_load_failed",
         message: error?.message || String(error),
       });
     }

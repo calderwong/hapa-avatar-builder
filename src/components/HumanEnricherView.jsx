@@ -312,9 +312,12 @@ export default function HumanEnricherView({ apiBase = "", onNotify = () => {} })
           <h2>Put human taste back in the loop.</h2>
           <p>Grade known video files, name the Avatars on screen, and leave direction that Echo State can read without changing source media or canon.</p>
         </div>
-        <button className="hapa-btn" type="button" onClick={() => load()} disabled={loading}>
-          <RefreshCw size={15} className={loading ? "spin" : ""} /> Refresh videos
-        </button>
+        <div className="human-enricher-hero-actions">
+          <a className="hapa-btn" href="?view=human-enricher&compare=optical-benchmark"><Eye size={15} /> Compare 40-video benchmark</a>
+          <button className="hapa-btn" type="button" onClick={() => load()} disabled={loading}>
+            <RefreshCw size={15} className={loading ? "spin" : ""} /> Refresh videos
+          </button>
+        </div>
       </header>
 
       {error && <div className="human-enricher-error hapa-panel" role="alert">{error}</div>}
