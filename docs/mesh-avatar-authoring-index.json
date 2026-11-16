@@ -1,0 +1,11 @@
+{
+  "contract": "hapa.protocol-index/v1",
+  "owner": "hapa-avatar-builder",
+  "documents": [
+    {
+      "slug": "hapa-builder-mesh-avatar-authoring-v1",
+      "title": "Builder Motion Sources to Hapa Mesh Avatar",
+      "path": "docs/MESH_AVATAR_AUTHORING.md"
+    }
+  ]
+}

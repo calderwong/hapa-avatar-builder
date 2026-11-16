@@ -542,3 +542,10 @@ Campfire stage direction ownership and current integration limits: [Campfire dir
 ## Hell Week: documents and Avatar foundations
 
 In the desktop app, open **Hell Week → Create Hapa Cards**, drop Markdown/text/conversation JSON, optionally select up to eight **Avatar foundations**, review their images or select text-only context, then **Prepare run**. Preparation spends no API credit and indexes the original file incrementally. New runs have no fixed Card-count or file-byte ceiling: LEO prepares the source and Thor discovers zero or many Cards per section. Choose discovery-only review or discovery followed by artwork; an optional image allowance pauses illustration without limiting discovery. Saved progress, source evidence and each Card's used Avatar references survive resumes. See [Hell Week Builder](docs/HELL_WEEK_BUILDER.md) for recovery, CLI parity, limits and acceptance status.
+
+## Authoring motion avatars from source images
+
+[Image-to-puppet handoff](docs/MESH_AVATAR_AUTHORING.md) connects Motion Avatar
+Sources to the Hapa Mesh Avatar authoring skill, with Bella/Stella lessons,
+GPT Image or capable Hapa-node generation, source identity and review contracts.
+Intake is available; automatic puppet compilation and return are not installed.
