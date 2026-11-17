@@ -99,3 +99,5 @@ function VoiceWorkbench({avatarId,label}){
   </div>;
 }
 export default function AvatarVoicePanel({avatarId,label}){const [open,setOpen]=useState(true);return <section className="avatar-voice-panel panel hapa-panel" data-variant="resting"><div className="section-head hapa-panel-head"><span>Voice & Scripts</span><button className="hapa-btn" onClick={()=>setOpen(!open)}>{open?'Close sampler':'Open voice sampler'}</button></div>{open&&<VoiceWorkbench key={avatarId} avatarId={avatarId} label={label}/>}</section>;}
+
+export {request as avatarVoiceRequest};

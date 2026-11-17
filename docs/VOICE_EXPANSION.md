@@ -6,7 +6,10 @@ Existing OmniVoice captures, scripts and defaults remain supported.
 
 ## Talk with an Avatar using Haru4B
 
-Open Builder on literal loopback, select an Avatar and open **Voice & Scripts**.
+Use the focused `/voice.html?avatar=red-reaper` conversation page on the same
+local Builder. It reuses the canonical saved Voice Cards, session authentication
+and attachment; it does not load the media workspace or Overcard integrations.
+Alternatively open the full Builder, select an Avatar and open **Voice & Scripts**.
 Choose an active, custody-verified saved voice in **Talk with … · Haru4B**.
 Set the persona/language and optional opening speech, click **Attach voice to
 Haru**, then **Start conversation**. The browser microphone listens while audio

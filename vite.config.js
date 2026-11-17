@@ -5,6 +5,7 @@ const githubPagesDemo = process.env.HAPA_GITHUB_PAGES === "1";
 
 export default defineConfig({
   plugins: [react()],
+  build: {rollupOptions: {input: githubPagesDemo ? "index.html" : {main: "index.html", voice: "voice.html"}}},
   base: githubPagesDemo ? "/hapa-avatar-builder/" : "/",
   // Only curated, source-controlled demo assets belong in the application
   // bundle. Generated/runtime media is served from the external media root.
