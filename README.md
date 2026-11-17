@@ -549,3 +549,8 @@ In the desktop app, open **Hell Week → Create Hapa Cards**, drop Markdown/text
 Sources to the Hapa Mesh Avatar authoring skill, with Bella/Stella lessons,
 GPT Image or capable Hapa-node generation, source identity and review contracts.
 Intake is available; automatic puppet compilation and return are not installed.
+
+## Haru4B and Zonos3 Mini
+
+Additional local voice options, setup, API/CLI contracts and measured test limits
+are documented in [Voice expansion](docs/VOICE_EXPANSION.md).

@@ -10,7 +10,7 @@ export async function handleAvatarVoice({req,res,url,service,readBody,sendJson,s
   if(!url.pathname.startsWith('/api/avatar-voices/'))return false;
   const authorization=await requireAdmin(req,res);if(!authorization)return true;
   res.setHeader('Cache-Control','no-store');
-  const match=/^\/api\/avatar-voices\/([^/]+)(?:\/(capture|scripts|generate|speak|jobs|cancel|audio|bundle|archive|delete)(?:\/([^/]+))?)?$/.exec(url.pathname);
+  const match=/^\/api\/avatar-voices\/([^/]+)(?:\/(capture|scripts|generate|speak|jobs|cancel|audio|bundle|archive|delete|conversation-bind|conversation-start|conversation-frame|conversation-stop)(?:\/([^/]+))?)?$/.exec(url.pathname);
   if(!match){sendJson(res,404,{error:'voice_route_not_found'});return true;}
   const avatarId=decodeURIComponent(match[1]),action=match[2];
   try{
@@ -31,7 +31,8 @@ export async function handleAvatarVoice({req,res,url,service,readBody,sendJson,s
       }else sendJson(res,403,{error:'voice_operation_scope_denied'});
       return true;
     }
-    if(req.method==='GET'&&!action)sendJson(res,200,await service.inspect(avatarId));
+    if(req.method==='POST'&&action?.startsWith('conversation-')){const method={'conversation-bind':'conversationBind','conversation-start':'conversationStart','conversation-frame':'conversationFrame','conversation-stop':'conversationStop'}[action];sendJson(res,200,await service[method](avatarId,await readBody(req,32768)));}
+    else if(req.method==='GET'&&!action)sendJson(res,200,await service.inspect(avatarId));
     else if(req.method==='GET'&&action==='jobs')sendJson(res,200,await service.job(avatarId,decodeURIComponent(match[3]||'')));
     else if(req.method==='GET'&&action==='bundle'){res.setHeader('Content-Disposition','attachment; filename="avatar-clip.json"');sendJson(res,200,await service.bundle(avatarId,match[3]));}
     else if(req.method==='GET'&&action==='audio')await serveLocalFile(await service.audio(avatarId,decodeURIComponent(match[3]||'')),req,res,{cacheControl:'no-store'});

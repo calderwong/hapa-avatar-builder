@@ -1,7 +1,9 @@
+import {createZonos3Provider} from './avatar-voice-zonos.mjs';
 import {readFile,writeFile,mkdir,rename,copyFile,rm,chmod,appendFile} from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {VOICE_SCHEMA,VOICE_STYLES,voiceText,voiceStyle,validateVoiceScript,starterVoiceScripts} from '../src/domain/avatar-voice.js';
+import {createAvatarConversation} from './avatar-voice-realtime.mjs';
 import {createOmniVoiceProvider,voiceChild} from './avatar-voice-provider.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -34,7 +36,17 @@ export function createAvatarVoiceService({root,custody,resolveAvatar,listSpeaker
     try{await copyFile(storePath,path.join(root,'data/backups/avatar-voices',`${Date.now()}-${randomUUID()}.json`));}catch(e){if(e.code!=='ENOENT')throw e;}
     const tmp=`${storePath}.${randomUUID()}.tmp`;await writeFile(tmp,JSON.stringify(store,null,2),{mode:0o600});await rename(tmp,storePath);
   }
-  async function engine(){if(provider)return provider;let config={};try{config=JSON.parse(await readFile(path.join(dir,'provider.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}return createOmniVoiceProvider(config);}
+  async function voiceReference(avatarId,voiceCardId,{hash=true}={}) {
+    await avatar(avatarId);const card=(await load()).cards.find(c=>c.avatarId===avatarId&&c.id===voiceCardId);
+    if(!usable(card))throw Error('Choose an active, permitted Voice Card belonging to this Avatar.');
+    if(path.basename(card.file)!==card.file)throw Error('Invalid voice reference path.');
+    const file=path.join(dir,card.file);
+    if(hash&&sha(await readFile(file))!==card.sha256)throw Error('Voice reference changed.');
+    return {card,path:file};
+  }
+  const conversation=createAvatarConversation({root,reference:voiceReference,resolveAvatar});
+  async function engine(providerId='omnivoice'){if(provider)return provider;if(!['omnivoice','zonos3-mini'].includes(providerId))throw Error('Choose a supported TTS provider; Haru uses conversation mode.');let config={};try{config=JSON.parse(await readFile(path.join(dir,providerId==='omnivoice'?'provider.json':'zonos3-provider.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}return providerId==='omnivoice'?createOmniVoiceProvider(config):createZonos3Provider(config);}
+  async function providers(){return Promise.all(['omnivoice','zonos3-mini'].map(async id=>(await engine(id)).status()));}
   async function avatar(avatarId){const a=await resolveAvatar(avatarId);if(!a||a.projection?.readOnly||a.isExternalProjection)throw new Error('Choose an editable Avatar from this Builder.');return a;}
   async function createCard(record){
     const result=await custody.ensure({card:{...record,cardType:'voice',sourceKind:'avatar-voice',summary:`${record.style} voice sample for Avatar ${record.avatarId}; audio SHA-256 ${record.sha256}`,sourceRefs:[{kind:'avatar',cardId:record.avatarId}],attribution:{source:record.provenance,creator:record.speaker,tool:'Avatar Builder voice capture'}},actorId:'local-voice-author',evidenceRef:'avatar-voice:explicit-capture'});
@@ -44,7 +56,7 @@ export function createAvatarVoiceService({root,custody,resolveAvatar,listSpeaker
     return card;
   }
   const audioUrl=(avatarId,file)=>`/api/avatar-voices/${encodeURIComponent(avatarId)}/audio/${encodeURIComponent(file)}`;
-  async function inspect(avatarId){await avatar(avatarId);const store=await load();return {schemaVersion:VOICE_SCHEMA,avatarId,dialogue:{version:'hapa.avatar-utterance.v1',idempotent:true,scopedCancellation:true},styles:VOICE_STYLES,provider:await(await engine()).status(),speakers:listSpeakers?await listSpeakers():[{id:avatarId,label:(await avatar(avatarId)).primaryName}],cards:store.cards.filter(c=>c.avatarId===avatarId),scripts:store.scripts.filter(c=>c.avatarId===avatarId),clips:store.clips.filter(c=>c.avatarId===avatarId)};}
+  async function inspect(avatarId){await avatar(avatarId);const store=await load();return {schemaVersion:VOICE_SCHEMA,avatarId,dialogue:{version:'hapa.avatar-utterance.v1',idempotent:true,scopedCancellation:true},styles:VOICE_STYLES,providers:await providers(),conversation:await conversation.inspect(avatarId),provider:await(await engine()).status(),speakers:listSpeakers?await listSpeakers():[{id:avatarId,label:(await avatar(avatarId)).primaryName}],cards:store.cards.filter(c=>c.avatarId===avatarId),scripts:store.scripts.filter(c=>c.avatarId===avatarId),clips:store.clips.filter(c=>c.avatarId===avatarId)};}
   async function capture(avatarId,input){if(capturing||closed)throw new Error('A capture is already being saved. Try again when it finishes.');capturing=true;try{return await captureInner(avatarId,input);}finally{capturing=false;}}
   async function captureInner(avatarId,input){
     const a=await avatar(avatarId),style=voiceStyle(input.style),transcript=voiceText(input.transcript,'Exact recording transcript',1200),provenance=voiceText(input.provenance,'Source / permission note',500);
@@ -67,18 +79,19 @@ export function createAvatarVoiceService({root,custody,resolveAvatar,listSpeaker
       kick();return inspect(avatarId);
     }catch(e){if(!committed)await rm(output,{force:true});throw e;}finally{await rm(temp,{force:true});}
   }
-  function newClip(script,card){return {id:id('clip'),avatarId:script.avatarId,scriptId:script.id,voiceCardId:card.id,referenceSha256:card.sha256,script:{...script},state:'queued',synthetic:true,createdAt:now()};}
+  function newClip(script,card,providerId='omnivoice',providerOptions={}){return {provider:providerId,providerOptions,id:id('clip'),avatarId:script.avatarId,scriptId:script.id,voiceCardId:card.id,referenceSha256:card.sha256,script:{...script},state:'queued',synthetic:true,createdAt:now()};}
   async function saveScript(avatarId,input){await avatar(avatarId);const value=validateVoiceScript(input);await transaction(async()=>{const store=await load();store.scripts.push({...value,id:id('script'),avatarId,createdAt:now(),supersedes:input.supersedes||null});await save(store);});return inspect(avatarId);}
   async function archive(avatarId,input){await avatar(avatarId);await transaction(async()=>{const store=await load(),card=store.cards.find(c=>c.avatarId===avatarId&&c.id===input.voiceCardId);if(!card)throw new Error('Voice Card not found.');if(typeof input.archived!=='boolean')throw new Error('Set archived to true or false.');card.archived=input.archived;card.updatedAt=now();await save(store);});return inspect(avatarId);}
   async function remove(avatarId,input){await avatar(avatarId);await transaction(async()=>{const store=await load(),card=store.cards.find(c=>c.avatarId===avatarId&&c.id===input.voiceCardId);if(!card)throw new Error('Voice Card not found.');if(typeof input.deleted!=='boolean')throw new Error('Set deleted to true or false.');card.deletedAt=input.deleted?now():null;card.updatedAt=now();await save(store);});return inspect(avatarId);}
-  async function generate(avatarId,input){await avatar(avatarId);await transaction(async()=>{const store=await load();const script=store.scripts.find(s=>s.avatarId===avatarId&&s.id===input.scriptId),card=store.cards.find(c=>c.avatarId===avatarId&&c.id===input.voiceCardId);if(!script||!card)throw new Error('Choose a saved script and Voice Card belonging to this Avatar.');if(card.deletedAt||card.archived||card.custodyState!=='verified')throw new Error('Choose an active Voice Card.');if(store.clips.filter(c=>['queued','generating'].includes(c.state)).length>=6)throw new Error('Six clips are already waiting. Let them finish first.');store.clips.push(newClip(script,card));await save(store);});kick();return inspect(avatarId);}
+  async function generate(avatarId,input){await avatar(avatarId);await engine(input.provider||'omnivoice');await transaction(async()=>{const store=await load();const script=store.scripts.find(s=>s.avatarId===avatarId&&s.id===input.scriptId),card=store.cards.find(c=>c.avatarId===avatarId&&c.id===input.voiceCardId);if(!script||!card)throw new Error('Choose a saved script and Voice Card belonging to this Avatar.');if(card.deletedAt||card.archived||card.custodyState!=='verified')throw new Error('Choose an active Voice Card.');if(store.clips.filter(c=>['queued','generating'].includes(c.state)).length>=6)throw new Error('Six clips are already waiting. Let them finish first.');store.clips.push(newClip(script,card,input.provider||'omnivoice',input.providerOptions||{}));await save(store);});kick();return inspect(avatarId);}
   const requestKey=value=>{if(typeof value!=='string'||!/^[-_a-zA-Z0-9]{8,80}$/.test(value))throw new Error('Supply an 8–80 character utterance requestId.');return value;};
   const usable=card=>card?.consent?.confirmed&&!card.deletedAt&&!card.archived&&card.custodyState==='verified';
   // Durable exact-request semantics: retry cannot create a second script or clip.
   async function speak(avatarId,input){
     await avatar(avatarId);if(closed)throw new Error('Voice service is closing.');
     const requestId=requestKey(input.requestId),script=validateVoiceScript(input.script||{});
-    const requestHash=sha(JSON.stringify({script,voiceCardId:input.voiceCardId}));
+    await engine(input.provider||'omnivoice');
+    const requestHash=sha(JSON.stringify({script,voiceCardId:input.voiceCardId,...(input.provider&&input.provider!=='omnivoice'?{provider:input.provider,providerOptions:input.providerOptions||{}}:{})}));
     const result=await transaction(async()=>{
       const store=await load(),existing=store.clips.find(c=>c.avatarId===avatarId&&c.requestId===requestId);
       if(existing){if(existing.requestHash!==requestHash)throw new Error('This requestId already names a different utterance.');return existing;}
@@ -87,7 +100,7 @@ export function createAvatarVoiceService({root,custody,resolveAvatar,listSpeaker
       if(!usable(card))throw new Error('Choose an active, permitted Voice Card belonging to this Avatar.');
       if(store.clips.filter(c=>['queued','generating'].includes(c.state)).length>=6)throw new Error('Six clips are already waiting. Let them finish first.');
       const saved={...script,id:id('script'),avatarId,createdAt:now(),source:'live-dialogue',requestId};
-      const clip={...newClip(saved,card),requestId,requestHash};
+      const clip={...newClip(saved,card,input.provider||'omnivoice',input.providerOptions||{}),requestId,requestHash};
       store.scripts.push(saved);store.clips.push(clip);await save(store);return clip;
     });
     if(result.state==='queued')kick();return result;
@@ -119,7 +132,7 @@ export function createAvatarVoiceService({root,custody,resolveAvatar,listSpeaker
           if(!usable(card))throw new Error('This Voice Card is deleted, archived, pending custody, or missing permission.');
           if(controller.signal.aborted)throw new Error('Cancelled');
           const reference=path.join(dir,card.file);if(sha(await readFile(reference))!==clip.referenceSha256)throw new Error('Voice source changed; capture it again.');
-          const receipt=await(await engine()).generate({text:clip.script.text,reference,transcript:card.transcript,output,signal:controller.signal});
+          const receipt=await(await engine(clip.provider||'omnivoice')).generate({options:clip.providerOptions||{},text:clip.script.text,reference,transcript:card.transcript,output,signal:controller.signal});
           await chmod(output,0o600);const bytes=await readFile(output),duration=voiceWavDuration(bytes);
           if(sha(await readFile(reference))!==clip.referenceSha256)throw new Error('Voice source changed during generation.');
           await transaction(async()=>{
@@ -152,5 +165,5 @@ export function createAvatarVoiceService({root,custody,resolveAvatar,listSpeaker
   }
   async function audio(avatarId,file){const store=await load();if(![...store.cards,...store.clips].some(c=>c.avatarId===avatarId&&c.file===file))throw new Error('Audio not found for this Avatar.');if(path.basename(file)!==file)throw new Error('Invalid audio file.');return path.join(dir,file);}
   async function bundle(avatarId,clipId){const store=await load(),clip=store.clips.find(c=>c.avatarId===avatarId&&c.id===clipId&&c.state==='ready');if(!clip)throw new Error('Choose a completed Avatar Clip.');const bytes=await readFile(await audio(avatarId,clip.file));if(sha(bytes)!==clip.sha256)throw new Error('Generated audio changed.');const s=clip.script;return {id:clip.id,avatarId,plan:{version:'hapa.avatar-drive.v1',text:s.text,expression:s.expression,gesture:s.gesture,turn:s.turn,wink:s.wink||'none'},audioBase64:bytes.toString('base64'),model:clip.generation.model||clip.generation.provider,provenance:{voiceCardId:clip.voiceCardId,scriptId:clip.scriptId,referenceSha256:clip.referenceSha256,audioSha256:clip.sha256,synthetic:true}};}
-  return {inspect,capture,saveScript,generate,speak,job,cancel,archive,remove,audio,bundle,async close(){closed=true;controller?.abort();while(running)await new Promise(r=>setTimeout(r,50));await tail;}};
+  return {inspect,capture,saveScript,generate,speak,job,cancel,archive,remove,audio,bundle,conversationBind:conversation.bind,conversationStart:conversation.start,conversationFrame:conversation.frame,conversationStop:conversation.stop,async close(){await conversation.close();closed=true;controller?.abort();while(running)await new Promise(r=>setTimeout(r,50));await tail;}};
 }

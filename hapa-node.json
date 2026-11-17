@@ -424,5 +424,22 @@
         "atlas-gap-missing-media"
       ]
     }
-  }
+  },
+  "additional_voice_options": [
+    {
+      "id": "haru4b",
+      "mode": "full-duplex-speech-to-speech",
+      "owner": "hapa-drama-haru",
+      "ui_owner": "hapa-avatar-builder",
+      "port": 8769,
+      "documentation": "docs/VOICE_EXPANSION.md",
+      "requires_explicit_local_configuration": true
+    },
+    {
+      "id": "zonos3-mini",
+      "mode": "reference-cloned-tts",
+      "runtime_owner": "Zyphra/ZONOS3-Mini",
+      "requires_explicit_local_configuration": true
+    }
+  ]
 }
