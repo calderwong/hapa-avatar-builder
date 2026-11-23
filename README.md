@@ -149,6 +149,10 @@ Hapa-authored software in this repository is available under the [MIT License](L
 
 ## What It Builds
 
+Configured Avatar Mind edits now use Second Brain as their canonical owner while
+Builder retains visual Cards and assets. See [canonical Mind edits](docs/CANONICAL_MIND.md)
+for the exact private binding, API/CLI revision checks and deployment evidence.
+
 An avatar is complete only when it satisfies the shared media contract:
 
 - 1 Character Dossier per avatar name

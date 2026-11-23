@@ -1071,6 +1071,7 @@ export function createAvatarMindAttachPack(avatar, allAvatars = []) {
   const mind = normalizeAvatarMind(normalizedAvatar.mind, normalizedAvatar);
   return {
     schemaVersion: "hapa.avatar-mind-pack.v1",
+    canonicalMemory: normalizedAvatar.mindOwner || null,
     avatarCardId: normalizedAvatar.id,
     primaryName: normalizedAvatar.primaryName,
     names: normalizedAvatar.names?.map((item) => item.name) || [normalizedAvatar.primaryName],

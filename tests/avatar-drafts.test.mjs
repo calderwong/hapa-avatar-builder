@@ -8,6 +8,20 @@ import {
   upsertAvatarDraftRecord
 } from "../src/domain/avatarDrafts.js";
 
+test('canonical memory never revives a stale draft or unions deleted records', () => {
+  const server={...createAvatarScaffold({id:'red',primaryName:'Red',names:['Red']}),updatedAt:'2026-11-23T12:00:00Z',
+    mindOwner:{owner:'hapa-second-brain',revision:{sequence:2,digest:'current'}}};
+  const stale=structuredClone(server);stale.mindOwner.revision={sequence:1,digest:'old'};
+  stale.mind.selfKnowledge=[{id:'deleted',value:'must stay absent'}];
+  const result=mergeAvatarDrafts([server],{records:[{avatar:stale,savedAt:'2026-11-23T13:00:00Z'}]});
+  assert.deepEqual(result.avatars[0].mind.selfKnowledge,[]);
+  assert.equal(result.pendingRecords.length,0);assert.equal(result.heldRecords.length,1);
+  const fresh=structuredClone(server);fresh.mind.selfKnowledge=[];
+  server.mind.selfKnowledge=[{id:'remove-me',value:'pending deletion'}];
+  const changed=mergeAvatarDrafts([server],{records:[{avatar:fresh,savedAt:'2026-11-23T13:00:00Z'}]});
+  assert.deepEqual(changed.avatars[0].mind.selfKnowledge,[]);
+});
+
 test("avatar drafts keep local-only avatars visible and pending for sync", () => {
   const red = createAvatarScaffold({ id: "red-reaper", names: ["Red"], primaryName: "Red" });
   const localOnly = createAvatarScaffold({ id: "avatar-local-emily", names: ["Emily"], primaryName: "Emily" });
