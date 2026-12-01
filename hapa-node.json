@@ -431,7 +431,7 @@
       "mode": "full-duplex-speech-to-speech",
       "owner": "hapa-drama-haru",
       "ui_owner": "hapa-avatar-builder",
-      "port": 8769,
+      "port": 18769,
       "documentation": "docs/VOICE_EXPANSION.md",
       "requires_explicit_local_configuration": true
     },

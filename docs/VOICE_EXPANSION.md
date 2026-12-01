@@ -22,7 +22,7 @@ checkpoint and a private service credential. Configure ignored
 `data/avatar-voices/realtime-provider.json`:
 
 ```json
-{"url":"http://127.0.0.1:8769","tokenFile":"/absolute/private/haru-token"}
+{"url":"http://127.0.0.1:18769","tokenFile":"/absolute/private/haru-token"}
 ```
 
 No model is installed or downloaded by Builder. The browser never receives
