@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm,stat} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import {createVoiceConsumerGrant,revokeVoiceConsumerGrant,authorizeVoiceConsumer,consumerRequestId} from '../server/avatar-voice-consumer.mjs';
+import {createVoiceConsumerGrant,renewVoiceConsumerGrant,revokeVoiceConsumerGrant,authorizeVoiceConsumer,consumerRequestId} from '../server/avatar-voice-consumer.mjs';
 import {handleAvatarVoice} from '../server/avatar-voice-routes.mjs';
 
 test('Private expiring consumer credential grants literal-loopback dialogue only and revokes immediately',async()=>{
@@ -49,4 +49,59 @@ test('Consumer request namespace cannot alias another consumer or exceed durable
  assert.throws(()=>consumerRequestId('harbor','a'.repeat(55)),/8–54/);
  assert.throws(()=>consumerRequestId('../harbor','request-0001'),/8–54/);
  assert.notEqual(consumerRequestId('harbor','other__request-0001'),consumerRequestId('other','request-0001'));
+});
+
+
+test('Explicit non-expiring grants remain scoped, private and revocable at any future time',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'voice-consumer-')),tokenFile=path.join(root,'token');
+ try{
+  const receipt=await createVoiceConsumerGrant({root,consumerId:'harbor',avatarIds:['red'],tokenFile,noExpiry:true});
+  assert.equal(receipt.expiresAt,null);assert.equal(receipt.scope,'dialogue-only');assert.deepEqual(receipt.avatarIds,['red']);
+  const token=(await readFile(tokenFile,'utf8')).trim();assert.ok(!JSON.stringify(receipt).includes(token));
+  const file=path.join(root,'data/avatar-voices/consumers/harbor.json');
+  assert.equal((await stat(file)).mode&0o777,0o600);assert.equal((await stat(tokenFile)).mode&0o777,0o600);
+  const req={headers:{host:'127.0.0.1:8807',authorization:'Bearer '+token},socket:{remoteAddress:'127.0.0.1'}};
+  const options={root,bind:'127.0.0.1',now:Date.parse('2100-01-01T00:00:00Z')};
+  assert.deepEqual(await authorizeVoiceConsumer(req,options),{mode:'voice-consumer',consumerId:'harbor',avatarIds:['red']});
+  assert.equal(await authorizeVoiceConsumer({...req,headers:{...req.headers,origin:'http://127.0.0.1:8807'}},options),null);
+  assert.equal(await authorizeVoiceConsumer(req,{...options,bind:'0.0.0.0'}),null);
+  const grant=JSON.parse(await readFile(file,'utf8'));
+  for(const expiresAt of [undefined,'',false,0,{},'invalid']){
+   await writeFile(file,JSON.stringify({...grant,expiresAt}));
+   assert.equal(await authorizeVoiceConsumer(req,options),null,'Malformed or omitted expiry must fail closed');
+  }
+  await writeFile(file,JSON.stringify(grant));
+  await revokeVoiceConsumerGrant({root,consumerId:'harbor'});
+  assert.equal(await authorizeVoiceConsumer(req,options),null);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test('Existing grant default remains finite; no-expiry requires an explicit boolean',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'voice-consumer-')),tokenFile=path.join(root,'token');
+ try{
+  await assert.rejects(createVoiceConsumerGrant({root,consumerId:'harbor',avatarIds:['red'],tokenFile,noExpiry:'true'}),/explicit boolean/);
+  const before=Date.now(),receipt=await createVoiceConsumerGrant({root,consumerId:'harbor',avatarIds:['red'],tokenFile});
+  assert.ok(Date.parse(receipt.expiresAt)>=before+168*3600000);
+  assert.ok(Date.parse(receipt.expiresAt)<=Date.now()+168*3600000);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+
+test('Renewal removes expiry without rotating the credential or expanding scope, and cannot undo revocation',async()=>{
+ const root=await mkdtemp(path.join(os.tmpdir(),'voice-consumer-')),tokenFile=path.join(root,'token');
+ try{
+  const created=await createVoiceConsumerGrant({root,consumerId:'harbor',avatarIds:['red'],tokenFile,ttlHours:1});
+  const token=(await readFile(tokenFile,'utf8')).trim(),file=path.join(root,'data/avatar-voices/consumers/harbor.json');
+  const req={headers:{host:'127.0.0.1:8807',authorization:'Bearer '+token},socket:{remoteAddress:'127.0.0.1'}},options={root,bind:'127.0.0.1',now:Date.parse(created.expiresAt)+1};
+  assert.equal(await authorizeVoiceConsumer(req,options),null);
+  await assert.rejects(renewVoiceConsumerGrant({root,consumerId:'harbor'}),/explicit/);
+  const renewed=await renewVoiceConsumerGrant({root,consumerId:'harbor',noExpiry:true});
+  assert.equal(renewed.expiresAt,null);assert.deepEqual(renewed.avatarIds,['red']);
+  assert.ok(await authorizeVoiceConsumer(req,options));assert.equal((await readFile(tokenFile,'utf8')).trim(),token);
+  const bytes=await readFile(file,'utf8');assert.equal(JSON.parse(bytes).previousExpiresAt,created.expiresAt);
+  await renewVoiceConsumerGrant({root,consumerId:'harbor',noExpiry:true});assert.equal(await readFile(file,'utf8'),bytes);
+  await revokeVoiceConsumerGrant({root,consumerId:'harbor'});
+  await assert.rejects(renewVoiceConsumerGrant({root,consumerId:'harbor',noExpiry:true}),/revoked/);
+  assert.equal(await authorizeVoiceConsumer(req,options),null);
+ }finally{await rm(root,{recursive:true,force:true});}
 });

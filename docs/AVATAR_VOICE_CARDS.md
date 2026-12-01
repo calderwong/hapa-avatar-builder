@@ -302,11 +302,18 @@ provenance checks. Final performer, recording and human acceptance remain open.
 ### Scoped consumer deployment and real inference — October 17
 
 The preceding deployment gap is now resolved locally. `avatar-voice-consumer.mjs`
-owns expiring Avatar-scoped dialogue grants. The corresponding CLI takes
-`grant CONSUMER_ID AVATAR_ID ABSOLUTE_TOKEN_FILE` or `revoke CONSUMER_ID`.
+owns Avatar-scoped dialogue grants. The corresponding CLI takes
+`grant CONSUMER_ID AVATAR_ID ABSOLUTE_TOKEN_FILE [--no-expiry]` or `revoke CONSUMER_ID`.
 It writes a private credential file (0600), stores only its digest at the owner,
-refuses overwrite, expires within seven days and checks revocation on every
-request. There is no automatic renewal. This is separate from administrator and
+refuses overwrite and checks revocation on every request. The historical default
+is seven days (168 hours), an implementation choice rather than a model or
+provider requirement. Use `--no-expiry` for an explicitly authorized connection
+that lasts until revoked; its stored and returned `expiresAt` is exactly `null`.
+Omitted or malformed expiry fields are rejected. Other grants retain their
+existing finite lifetime. To remove expiry from an existing connection without
+rotating its credential, use `renew CONSUMER_ID --no-expiry`. Renewal preserves
+its exact Avatar scope, records the previous expiry and cannot undo revocation.
+There is no automatic renewal. This is separate from administrator and
 first-party browser sessions. No browser cookie or fetch metadata was borrowed.
 
 Scoped clients can list minimal active choices and create/read/export/cancel
