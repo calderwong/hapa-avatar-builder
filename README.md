@@ -237,6 +237,13 @@ private configuration, source audio and generated analyses are not included in G
 
 ## Echo Album song notebook
 
+For a source-timed song video assembled from overlapping H3 takes, use the
+[Echo song-cut workflow](docs/ECHO_OVERLAP_CUTS.md) and
+[agent skill](skills/hapa-echo-song-cut/SKILL.md). It preserves the master clock,
+renders resumable transition blocks, and saves a new editable cut plus finished
+MP4 through the existing Echo/Song APIs. American Kings is the first qualified
+full-song prototype; new inference remains a scoped agent operation.
+
 The Echo Album **References** surface includes a durable per-song notebook for free-text notes, marked research URLs, Hapa Avatar links, image/video creative anchors, anecdotes, lessons, and reasoned Tarot Card pairings. The complete supplied 78-card *Echoes from Other Eras* editorial mapping is available with its pairing arguments and lyric evidence; its proposal status is preserved. Agents can read one song or the complete album projection from `GET /api/echos/song-notebook`. See `docs/ECHO_SONG_NOTEBOOK.md`.
 
 The same surface now includes the local-first **FAL H3 Max Turbo Tarot motion pipeline**. It gates album spend behind a three-card pilot, sends each completed Tarot still as both the first and end image, conforms provider results into exact silent five-second source-anchored loops, resumes from durable request receipts, and exposes still/motion review in the per-song and consolidated 165-card album gallery. The encrypted FAL key and provider media URLs remain outside the renderer, manifests, logs, and Git. See [`docs/ECHO_TAROT_FAL_LOOPS.md`](docs/ECHO_TAROT_FAL_LOOPS.md).

@@ -1,7 +1,7 @@
 import { validateEchoLivingLightCues, attachEchoLivingLightTrack } from "./echo-living-light-cues.js";
 import { validateEchoScoreDustLayer, attachEchoScoreDustTrack } from "./echo-score-dust-layer.js";
 import { applyEchoMediaEvidenceProjection } from "./unified-media-catalog.js";
-import { projectToEditorGraph, reframeEchoShowGraphOutputProfile } from "./multitrack-editor.js";
+import { projectToEditorGraph, reframeEchoShowGraphOutputProfile, applyEchoAudioSourcePolicy } from "./multitrack-editor.js";
 import { compileEchoCutModulationBindings } from "./echo-recipe-execution.js";
 import { resolveEchoOutputProfile } from "./echo-output-profile.js";
 import { NARRATIVE_VARIANT_RECIPES } from "./echo-director-recipes.js";
@@ -59,6 +59,7 @@ export function restoreEchoSongCardPlanSnapshot(state = {}, songId = "", options
 }
 
 const VARIANT_PROJECT_PATCH_FIELDS = Object.freeze([
+  "audio_source_policy",
   "living_light_cues",
   "mediaConstraints",
   "output_profile",
@@ -486,6 +487,9 @@ export function pickEchoDirectionVariantProjectPatch(project = {}) {
   const patch = Object.fromEntries(VARIANT_PROJECT_PATCH_FIELDS
     .filter((key) => project[key] !== undefined)
     .map((key) => [key, clone(project[key])]));
+  if (patch.audio_source_policy !== undefined && !["inherit", "master-only"].includes(patch.audio_source_policy)) {
+    throw Object.assign(new Error("audio_source_policy must be inherit or master-only."), { code: "echo_audio_source_policy_invalid", statusCode: 422 });
+  }
   if (patch.living_light_cues !== undefined) validateEchoLivingLightCues(patch.living_light_cues);
   if (patch.score_dust_layer !== undefined) validateEchoScoreDustLayer(patch.score_dust_layer);
   if (patch.section_energy !== undefined) validateEchoSectionEnergy(patch.section_energy);
@@ -596,6 +600,9 @@ export function deriveEchoDirectionVariantProject(baseProject = {}, variant = {}
     visualizer_timeline: visualizerTimeline,
     media_density_telemetry: clone(densityTelemetry),
   };
+  // A rendered-story cut can deliberately use the original master alone.
+  // Clear only this projection; the Song and historical stem declarations remain intact.
+  if (projected.audio_source_policy === "master-only") projected.stems_available = [];
   const executionPreview = object(variant.execution_preview || variant.executionPreview);
   if (text(executionPreview.status) === "preparing") {
     const reason = text(executionPreview.reason) || "certified-execution-graph-unavailable";
@@ -655,6 +662,7 @@ export function deriveEchoDirectionVariantProject(baseProject = {}, variant = {}
       ? clone(baseProject.director_show_graph)
       : projectToEditorGraph({ ...projected, director_show_graph: baseProject.director_show_graph });
   const graph = compileEchoCutModulationBindings(attachEchoScoreDustTrack(attachEchoLivingLightTrack(reframeEchoShowGraphOutputProfile(sourceGraph, projected.output_profile), projected), projected), { project: projected });
+  applyEchoAudioSourcePolicy(graph, projected);
   graph.directorV2 = {
     ...(graph.directorV2 || {}),
     variantId: id,

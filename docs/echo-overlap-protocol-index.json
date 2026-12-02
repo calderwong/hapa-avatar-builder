@@ -1,0 +1,8 @@
+{
+  "contract": "hapa.protocol-index/v1",
+  "owner": "hapa-avatar-builder-echo-overlap",
+  "documents": [
+    {"slug": "hapa-echo-song-cut-workflow-v1", "title": "Hapa Echo overlapping song video cut workflow", "path": "docs/ECHO_OVERLAP_CUTS.md"},
+    {"slug": "hapa-echo-song-cut-skill-v1", "title": "Hapa Echo song cut agent skill", "path": "skills/hapa-echo-song-cut/SKILL.md"}
+  ]
+}

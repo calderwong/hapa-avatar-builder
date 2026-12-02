@@ -153,6 +153,7 @@ function stemRole(stemType) {
 
 export function normalizeStemRecords(projectInput, registry = null) {
   const project = projectBody(projectInput) || {};
+  if (project.audio_source_policy === "master-only") return [];
   const registryTrackId = String(project.registry_track_id || project.audio_id || "");
   const registrySong = (registry?.songs || []).find((song) => String(song.id || "") === registryTrackId);
   const songTitle = String(project.song_title || registrySong?.title || "");

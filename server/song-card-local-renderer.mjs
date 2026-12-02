@@ -1922,7 +1922,7 @@ function visualizerRequestedStemRoles(card = {}) {
 
 export function preflightSongCardSignalGraph({ project = {}, showGraph = {} } = {}) {
   const stemItems = Array.isArray(showGraph?.stems?.items) ? showGraph.stems.items : [];
-  const projectRoles = (Array.isArray(project?.stems_available) ? project.stems_available : [])
+  const projectRoles = (project.audio_source_policy === "master-only" ? [] : Array.isArray(project?.stems_available) ? project.stems_available : [])
     .map(isolatedStemRole)
     .filter(Boolean);
   const graphRoles = stemItems.map((item) => isolatedStemRole(item?.stemType || item?.role || item?.title || item?.id)).filter(Boolean);
@@ -1970,6 +1970,7 @@ export function preflightSongCardSignalGraph({ project = {}, showGraph = {} } = 
     };
   });
   const errors = [];
+  if (project.audio_source_policy === "master-only" && stemItems.length) errors.push("master-only-policy-has-isolated-stems");
   if (expectedStemRoles.length > 0 && verifiedStems.length === 0) errors.push("isolated-stem-paths-detached");
   if (unresolvedStemBindings.length > 0) errors.push("visualizer-stem-paths-detached");
   if (detachedVisualizers.length > 0) errors.push("portable-visualizer-truth-detached");

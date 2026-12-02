@@ -955,6 +955,15 @@ function mergePersistentShaderSlots(graph, project = {}) {
   };
 }
 
+export function applyEchoAudioSourcePolicy(graph, project = {}) {
+  if (project.audio_source_policy !== "master-only") return graph;
+  // A derived cut may clone its parent's compiled graph. Selecting the master
+  // must clear those inherited inputs as well as the source stem declarations.
+  graph.stems = { items: [], count: 0, nativeStatus: "not-required-master-only" };
+  graph.directorV2 = { ...(graph.directorV2 || {}), stemBuses: [], audioSourcePolicy: "master-only" };
+  return graph;
+}
+
 export function projectToEditorGraph(project = {}) {
   const declared = project.director_show_graph?.tracks ? clone(project.director_show_graph) : null;
   let graph = declared || legacyEditorGraph(project);
@@ -994,7 +1003,7 @@ export function projectToEditorGraph(project = {}) {
     patchLineage: graph.directorV2?.patchLineage || { patches: [], dirtyRanges: [] },
   };
   // Telemetry compiles from the cut's own cards, so a saved cut never keeps bindings that name another cut's shaders.
-  return upgradeEchoGeneratedVisualizerBindings(compileEchoCutModulationBindings(replayMultitrackPatches(applyEchoRecutExecutionToGraph(graph, project), project.director_show_graph_patches || []), { project }), { project });
+  return applyEchoAudioSourcePolicy(upgradeEchoGeneratedVisualizerBindings(compileEchoCutModulationBindings(replayMultitrackPatches(applyEchoRecutExecutionToGraph(graph, project), project.director_show_graph_patches || []), { project }), { project }), project);
 }
 
 export function replayMultitrackPatches(graph, patches = []) {

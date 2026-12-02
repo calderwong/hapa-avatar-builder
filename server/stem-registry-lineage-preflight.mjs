@@ -48,6 +48,19 @@ export function preflightStemRegistryLineage({
 } = {}) {
   const findings = [];
   const add = (code, message, details = {}) => findings.push({ code, severity: "blocker", message, ...details });
+  if (project.audio_source_policy === "master-only") {
+    const hasStems = list(showGraph?.stems?.items).length > 0;
+    if (hasStems) add("master-only-policy-has-isolated-stems", "A master-only cut must not carry isolated stems.");
+    let readable = false;
+    try { const info = fs.statSync(masterPath); readable = info.isFile() && info.size > 0; } catch {}
+    if (!readable) add("master-only-source-unreadable", "The master-only source must remain readable.");
+    // This is a stem-lineage no-op, not certification of the master. The independent
+    // master resolver, digest/route binding and full audio decode gates still run.
+    return { schemaVersion: STEM_REGISTRY_LINEAGE_PREFLIGHT_SCHEMA, ok: !findings.length,
+      status: !findings.length ? "not-required-master-only" : "blocked", master: {path: text(masterPath)},
+      graphStemCount: list(showGraph?.stems?.items).length, verifiedStemCount: 0, entries: [], findings,
+      errors: findings.map(f => f.code) };
+  }
   const songs = list(registry?.songs);
   const stems = list(registry?.stems);
   const masterIds = [...new Set([

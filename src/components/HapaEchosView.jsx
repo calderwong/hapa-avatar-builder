@@ -3621,7 +3621,7 @@ function HapaEchosView({ selectedSongId, onSelectSong, playbackMode = "active", 
     const publishExactStatus = (next = {}) => {
       if (disposed) return;
       const normalized = typeof next === "string" ? { status: next } : next || {};
-      const sourceId = String(normalized.sourceId || normalized.requestedShaderId || exactIsfPresentationRef.current.sourceId || "");
+      const sourceId = String(normalized.sourceId ?? normalized.requestedShaderId ?? exactIsfPresentationRef.current.sourceId ?? "");
       const status = String(normalized.status || "idle");
       const error = String(normalized.error?.message || normalized.error || normalized.message || "");
       const previousPresentation = exactIsfPresentationRef.current;
@@ -3850,6 +3850,7 @@ function HapaEchosView({ selectedSongId, onSelectSong, playbackMode = "active", 
         || null;
 
       const budgetHoldsAllShaders = directorPreviewFrame?.visualBudget?.status === "within-budget" && directorPreviewFrame.visualizers.length === 0 && directorPreviewFrame.visualBudget.suppressedIds.length > 0;
+      const graphDeclaresShaders = directorShowGraph?.tracks?.some(track => (track.cards || []).some(card => card.visualization));
       if (campfirePreview && (!campfireShaders || !hasDirectorShowGraph || !graphActiveVisualizerCards.length)) {
         pauseEchoStemDecoderPool(stemDecoderPoolRef.current);
         publishExactStatus({ status: "idle", sourceId: "", error: "" });
@@ -3862,8 +3863,9 @@ function HapaEchosView({ selectedSongId, onSelectSong, playbackMode = "active", 
           scoreDustRenderer.setPlayback(scoreDustRef.current.playback, scoreDustRef.current.settings, scoreDustRef.current.source, { stems: scoreDustRef.current.stems });
         }
         scoreDustRenderer.draw(ctx, { width, height, t, fft: f.fft, beatFlash: f.beatFlash, playing: isPlayingRef.current });
-      } else if (hasDirectorShowGraph && budgetHoldsAllShaders) {
+      } else if (hasDirectorShowGraph && (budgetHoldsAllShaders || !graphDeclaresShaders)) {
         pauseEchoStemDecoderPool(stemDecoderPoolRef.current);
+        if (!graphDeclaresShaders) exactIsfLastPresentedCanvasRef.current = null;
         publishExactStatus({ status: "idle", sourceId: "", error: "" });
       } else if (hasDirectorShowGraph) {
         const pool = ensureExactPlaybackPool(canvas, directorShowGraph);
