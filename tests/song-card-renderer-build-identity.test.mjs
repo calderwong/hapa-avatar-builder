@@ -49,7 +49,20 @@ test("strict renderer identity catches launcher retargets and NumPy package drif
     if (oldPythonPath === undefined) delete process.env.PYTHONPATH; else process.env.PYTHONPATH = oldPythonPath;
   });
 
-  const first = await inspectSongCardRendererBuildIdentity({ root, refresh: true });
+  const originalReadStream = fs.createReadStream;
+  let numpyReads = 0;
+  fs.createReadStream = function (file, ...args) {
+    if (String(file).endsWith('/python-path-a/numpy/__init__.py')) numpyReads += 1;
+    return originalReadStream.call(this, file, ...args);
+  };
+  let first;
+  try {
+    const concurrent = await Promise.all([1, 2, 3].map(() => inspectSongCardRendererBuildIdentity({ root, refresh: true })));
+    [first] = concurrent;
+    assert.equal(numpyReads, 1, "concurrent cold requests share one package content scan");
+    assert.deepEqual(concurrent[1], first);
+    assert.notEqual(concurrent[1], first, "callers cannot mutate each other's receipt");
+  } finally { fs.createReadStream = originalReadStream; }
   const harmlessBin = path.join(root, "harmless-bin");
   fs.mkdirSync(harmlessBin);
   process.env.PATH = `${harmlessBin}${path.delimiter}${process.env.PATH}`;

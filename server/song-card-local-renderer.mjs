@@ -361,6 +361,7 @@ async function directoryContentIdentity(directory) {
 }
 
 const rendererBuildIdentityCache = new Map();
+const rendererBuildIdentityInflight = new Map();
 const rendererDependencySignatureCache = new Map();
 const RENDERER_DEPENDENCY_SIGNATURE_TTL_MS = 250;
 
@@ -572,6 +573,20 @@ async function computeSongCardRendererBuildIdentity(resolvedRoot) {
 
 export async function inspectSongCardRendererBuildIdentity({ root = ROOT, refresh = false, strict = true } = {}) {
   const resolvedRoot = path.resolve(root);
+  // Cold Echo requests share the same dependency scan. Each scan still verifies
+  // its before/after signatures; callers receive independent immutable snapshots.
+  let pending = rendererBuildIdentityInflight.get(resolvedRoot);
+  if (!pending) {
+    pending = inspectSongCardRendererBuildIdentityOnce({ resolvedRoot, refresh, strict });
+    rendererBuildIdentityInflight.set(resolvedRoot, pending);
+    pending.finally(() => {
+      if (rendererBuildIdentityInflight.get(resolvedRoot) === pending) rendererBuildIdentityInflight.delete(resolvedRoot);
+    }).catch(() => {});
+  }
+  return structuredClone(await pending);
+}
+
+async function inspectSongCardRendererBuildIdentityOnce({ resolvedRoot, refresh, strict }) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const cached = rendererBuildIdentityCache.get(resolvedRoot);
     if (!refresh && cached) {
