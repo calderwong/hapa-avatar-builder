@@ -464,6 +464,9 @@ async function computeSongCardRendererBuildIdentity(resolvedRoot) {
   const resolvedPythonCommand = executablePath(pythonCommand);
   const numpyModulePath = pythonModulePath(resolvedPythonCommand || pythonCommand, "numpy");
   const electronCommand = path.join(resolvedRoot, "node_modules/.bin/electron");
+  const electronPathFile = path.join(resolvedRoot, "node_modules/electron/path.txt");
+  let electronBinaryPath = null;
+  try { electronBinaryPath = fs.realpathSync(path.join(resolvedRoot, "node_modules/electron/dist", fs.readFileSync(electronPathFile, "utf8").trim())); } catch {}
   const dependencyCommands = ["ffmpeg", "ffprobe", pythonCommand, electronCommand];
   const dependencyFiles = [
     ...RENDERER_BUILD_FILES.map((relativePath) => path.join(resolvedRoot, relativePath)),
@@ -474,6 +477,8 @@ async function computeSongCardRendererBuildIdentity(resolvedRoot) {
     numpyModulePath,
     path.join(resolvedRoot, "node_modules/electron/package.json"),
     executablePath(electronCommand),
+    electronPathFile,
+    electronBinaryPath,
     hyperframes?.packagePath,
   ].filter(Boolean);
   const dependencyDirectories = [
@@ -503,6 +508,18 @@ async function computeSongCardRendererBuildIdentity(resolvedRoot) {
   const numpyPackage = numpyModulePath
     ? await directoryContentIdentity(path.dirname(numpyModulePath))
     : { path: null, missing: true, files: [] };
+  const electronPackage = await contentIdentity(path.join(resolvedRoot, "node_modules/electron/package.json"));
+  let electronVersion = null;
+  try { electronVersion = `v${JSON.parse(fs.readFileSync(electronPackage.path, "utf8")).version}`; } catch {}
+  const electronBinary = electronBinaryPath ? await contentIdentity(electronBinaryPath) : null;
+  const electronLauncher = executablePath(electronCommand);
+  // --version launches Electron and can time out differently in the API and
+  // certification child. Bind identical installed bytes, not a transient probe.
+  const electronIdentity = { command: electronCommand, path: electronLauncher,
+    available: Boolean(electronLauncher && electronBinary && !electronBinary.missing && executablePath(electronBinaryPath)),
+    version: electronVersion, versionSource: "installed-package-and-binary-digest",
+    executableStat: electronLauncher ? regularFileStatIdentity(electronLauncher) : null,
+    binary: electronBinary };
   const tools = {
     node: {
       command: process.execPath,
@@ -520,8 +537,8 @@ async function computeSongCardRendererBuildIdentity(resolvedRoot) {
       package: numpyPackage,
     },
     electron: {
-      package: await contentIdentity(path.join(resolvedRoot, "node_modules/electron/package.json")),
-      executable: commandBuildIdentity(electronCommand, ["--version"]),
+      package: electronPackage,
+      executable: electronIdentity,
     },
     hyperframes: {
       version: text(hyperframes?.version) || null,
@@ -550,6 +567,8 @@ async function computeSongCardRendererBuildIdentity(resolvedRoot) {
       tools.numpy.modulePath,
       tools.electron.package.path,
       tools.electron.executable.path,
+      electronPathFile,
+      electronBinaryPath,
       tools.hyperframes.package.path,
     ].filter(Boolean),
     dependencyDirectories,

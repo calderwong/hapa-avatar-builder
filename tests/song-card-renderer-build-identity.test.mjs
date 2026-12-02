@@ -119,6 +119,22 @@ test("strict renderer identity catches launcher retargets and NumPy package drif
     const changed=await inspectSongCardRendererBuildIdentity({root,strict:true});
     assert.notEqual(changed.sha256,added.sha256,name+' must invalidate warm certificates');beforeRecipe=changed;
   }
+  const electronRoot=path.join(root,'node_modules/electron');
+  fs.mkdirSync(path.join(electronRoot,'dist'),{recursive:true});
+  fs.mkdirSync(path.join(root,'node_modules/.bin'),{recursive:true});
+  fs.writeFileSync(path.join(electronRoot,'package.json'),JSON.stringify({version:'1.2.3'}));
+  fs.writeFileSync(path.join(electronRoot,'path.txt'),'test-electron');
+  const sentinel=path.join(root,'electron-was-launched');
+  executable(path.join(root,'node_modules/.bin/electron'),`#!/bin/sh\ntouch '${sentinel}'\nexit 1\n`);
+  const electronBinary=path.join(electronRoot,'dist/test-electron');
+  executable(electronBinary,'#!/bin/sh\nexit 1\n');
+  const installed=await inspectSongCardRendererBuildIdentity({root,strict:true});
+  assert.equal(installed.tools.electron.executable.version,'v1.2.3');
+  assert.equal(installed.tools.electron.executable.available,true);
+  assert.equal(fs.existsSync(sentinel),false,'identity never launches the Electron app');
+  executable(electronBinary,'#!/bin/sh\nexit 2\n');
+  const replaced=await inspectSongCardRendererBuildIdentity({root,strict:true});
+  assert.notEqual(replaced.sha256,installed.sha256,'replacing installed Electron invalidates the certificate');
   fs.symlinkSync(path.join(numpyRootB, "core.py"), path.join(numpyRootB, "linked.py"));
   await assert.rejects(
     inspectSongCardRendererBuildIdentity({ root, strict: true }),
