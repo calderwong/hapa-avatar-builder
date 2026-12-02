@@ -156,6 +156,17 @@ def main():
     if attached['uri'] != media['asset']['uri']: raise ValueError('Attachment readback mismatch')
     receipt.update(status='published', songId=request['songId'], cutId=request['requestedId'], mediaId=attached['id'])
     cut.save(receipt_path, receipt)
+    # Certification must run in the serving owner's tool environment. A shell
+    # can resolve a different Python/NumPy and produce a stale renderer identity.
+    receipt['certification'] = api(a.base, '/api/echos/director-project/compile',
+        {'songId': request['songId'], 'variantId': request['requestedId']})
+    detail = api(a.base, '/api/echos/director-project?songId='+quote(request['songId'])+'&variantId='+quote(request['requestedId']))
+    graph_receipt = detail['music_video_project']['director_show_graph_receipt']
+    receipt['readiness'] = graph_receipt
+    receipt['status'] = 'ready' if graph_receipt.get('status') == 'ready' else 'published-not-ready'
+    cut.save(receipt_path, receipt)
+    if receipt['status'] != 'ready':
+        raise ValueError('Saved cut remains unready: '+str(graph_receipt.get('reason')))
     print(json.dumps(receipt, indent=2))
 
 
