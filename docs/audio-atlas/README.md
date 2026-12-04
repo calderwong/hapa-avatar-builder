@@ -67,6 +67,12 @@ interpretations, not unrestricted authoritative narration. Beat correctness,
 instrument labels, lyric boundaries and musical interpretation still require
 appropriate listening/quality review.
 
+## Optional research candidates
+
+See [the local research lane](RESEARCH_CANDIDATES.md) for staged Tune Studio,
+Nemotron 3, Beat This Live, Demucs MLX, and UTMOST opt-ins and measured limits.
+They do not run as part of saved song analysis or change production defaults.
+
 ## Operator path
 
 Open **Echos Album → Open audio workspace**, choose a song, then select a source.

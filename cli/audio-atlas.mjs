@@ -4,11 +4,13 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createAudioAtlas } from '../server/audio-atlas.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const atlas=createAudioAtlas({root});
-const [op,id,...rest]=process.argv.slice(2);const options=Object.fromEntries(rest.filter(x=>x.startsWith('--')).map(x=>{const i=x.indexOf('=');return i<0?[x.slice(2),true]:[x.slice(2,i),x.slice(i+1)];}));
+const [op,id,...rest]=process.argv.slice(2);
+const atlas=op==='research'?null:createAudioAtlas({root});
+const options=Object.fromEntries(rest.filter(x=>x.startsWith('--')).map(x=>{const i=x.indexOf('=');return i<0?[x.slice(2),true]:[x.slice(2,i),x.slice(i+1)];}));
 try{
  let result;
- if(op==='songs')result=atlas.list();
+ if(op==='research')result=await (await import('./audio-atlas-research.mjs')).researchCommand(id,rest);
+ else if(op==='songs')result=atlas.list();
  else if(op==='inventory')result=await atlas.inventory();
  else if(op==='analyze')result=options['dry-run']?{song:atlas.list().find(s=>s.id===id),operation:'local analysis; no provider calls'}:await atlas.start(id,{alignmentBaseRunId:options['alignment-base-run']||null,transcriptionBaseRunId:options['transcription-base-run']||null,transcriptionSourceId:options['transcription-source']||null,transcriptionLanguage:options['transcription-language']||'en',transcribe:options.transcribe===true,beats:options.beats===true,acoustic:options.acoustic===true,pitch:options['pitch-source']?{sourceId:options['pitch-source'],channel:Number(options['pitch-channel']??0)}:null,alignment:options['align-text-file']?{sourceId:options['align-source']||'master',startSeconds:Number(options['align-start']),endSeconds:Number(options['align-end']),text:fs.readFileSync(options['align-text-file'],'utf8')}:null});
  else if(op==='jobs')result=atlas.jobs(id);
@@ -36,4 +38,4 @@ try{
  if(op==='analyze'&&!options['dry-run'])result=await atlas.wait(result.id);
  console.log(JSON.stringify({ok:!['failed','cancelled','interrupted'].includes(result?.state),data:result},null,2));
  if(['failed','cancelled','interrupted'].includes(result?.state))process.exitCode=1;
-}catch(e){console.error(JSON.stringify({ok:false,error:e.message}));process.exitCode=1;}finally{await atlas.close();}
+}catch(e){console.error(JSON.stringify({ok:false,error:e.message}));process.exitCode=1;}finally{await atlas?.close();}
