@@ -71,3 +71,50 @@ test("inspect and register add one idempotent song with source, timing, referenc
   }
   fs.rmSync(temporary, { recursive: true, force: true });
 });
+
+test("audio-only intake selects a single recording and preserves missing text and timing", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "echo-audio-only-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const data = path.join(root, "data");
+  fs.mkdirSync(data);
+  const songs = path.join(data, "hapa-songs-store.json");
+  const book = path.join(data, "dear-papa-songbook.json");
+  fs.writeFileSync(songs, '{"songs":[]}');
+  fs.writeFileSync(book, '{"songCards":[]}');
+  for (const name of ["B.wav", "B.mp3", "B Stems.zip", "A.wav", "A.mp3", "A.zip"]) fs.writeFileSync(path.join(root, name), name);
+  const id = "891fb5e0-116d-4c18-889b-3aa514d7f971";
+  let wrong = true;
+  const service = createEchoSongIngestService({
+    root, runtimeRoot: path.join(root, "runs"),
+    exec: (cmd, args) => cmd === "unzip" ? "0 Strings.wav\n1 Brass.wav\n" : JSON.stringify({
+      format: {duration: "31", tags: {title: "B", comment: wrong && args.at(-1).endsWith("mp3") ? "missing" : id}},
+    }),
+    spawn: (_, args, options) => { fs.writeSync(options.stdio[1], args.at(-1)); return {status: 0}; },
+  });
+  const packet = {sourceDir: root, sourceBase: "B", registrationMode: "audio-only"};
+  assert.throws(() => service.inspect({...packet, registrationMode: ""}), /lyrics/);
+  assert.throws(() => service.inspect(packet), /master IDs/);
+  wrong = false;
+  assert.throws(() => service.inspect({...packet, lyrics: "Supplied line"}), /retain the written text/);
+  const run = service.inspect(packet);
+  assert.equal(run.source.files.wav.path, path.join(root, "B.wav"));
+  assert.equal(run.source.files.stemsZip.path, path.join(root, "B Stems.zip"));
+  fs.writeFileSync(book, '{"songCards":[{"trackNumber":1}]}');
+  assert.throws(() => service.register(run.runId), /cannot replace/);
+  fs.writeFileSync(book, '{"songCards":[]}');
+  fs.writeFileSync(path.join(root, "B.wav"), "changed");
+  assert.throws(() => service.register(run.runId), /Source changed/);
+  fs.writeFileSync(path.join(root, "B.wav"), "B.wav");
+  const result = service.register(run.runId);
+  assert.equal(result.outputs.stemCount, 2);
+  assert.equal(result.stages.find(stage => stage.id === "director").status, "waiting");
+  assert.equal(service.inspect(packet).state, "registered");
+  service.register(run.runId);
+  const saved = JSON.parse(fs.readFileSync(songs)).songs;
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].lyrics.status, "not_found");
+  assert.equal(saved[0].attribution.rightsStatus, "unreviewed");
+  assert.deepEqual(saved[0].lyricTimings, []);
+  assert.equal(JSON.parse(fs.readFileSync(book)).songCards[0].lyrics.timingConfidence, null);
+  assert.equal(fs.readFileSync(path.join(result.custody.backupRoot, "hapa-songs-store.json"), "utf8"), '{"songs":[]}');
+});

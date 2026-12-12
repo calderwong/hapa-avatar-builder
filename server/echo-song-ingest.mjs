@@ -57,10 +57,22 @@ function atomicWriteJson(filePath, value) {
   }
 }
 function readJson(filePath) { return JSON.parse(fs.readFileSync(filePath, "utf8")); }
-function mediaFiles(sourceDir) {
+function requireNewTrack(song, registryTrackId, store, book) {
+  if ([...list(store.songs), ...list(book.songCards)].some((row) =>
+    row.id === song.id || row.songId === song.songId || Number(row.trackNumber) === song.trackNumber ||
+    [row.registryTrackId, row.audio?.registryTrackId, row.lineage?.registryTrackId].includes(registryTrackId))) {
+    throw new Error("An audio-only import cannot replace an existing track.");
+  }
+}
+function mediaFiles(sourceDir, sourceBase) {
   const files = fs.readdirSync(sourceDir, { withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => path.join(sourceDir, entry.name));
+  if (sourceBase) {
+    // Match literal basenames in the intake directory. Never take paths from metadata.
+    const select = (suffix) => files.find((file) => path.basename(file) === sourceBase + suffix);
+    return { wav: select(".wav"), mp3: select(".mp3"), zip: select(" Stems.zip") };
+  }
   const byExtension = (extension) => files.filter((file) => path.extname(file).toLowerCase() === extension);
   return { files, wav: byExtension(".wav")[0] || "", mp3: byExtension(".mp3")[0] || "", zip: byExtension(".zip")[0] || "" };
 }
@@ -305,7 +317,7 @@ export function createEchoSongIngestService({
   function inspect(input = {}) {
     const sourceDir = path.resolve(text(input.sourceDir));
     if (!sourceDir || !fs.statSync(sourceDir).isDirectory()) throw new Error(`Song source folder not found: ${sourceDir}`);
-    const source = mediaFiles(sourceDir);
+    const source = mediaFiles(sourceDir, text(input.sourceBase));
     if (!source.wav || !source.mp3 || !source.zip) throw new Error("The source folder must contain one WAV, one MP3, and one stems ZIP.");
     const [wavProbe, mp3Probe] = [ffprobe(source.wav, exec), ffprobe(source.mp3, exec)];
     const archive = archiveEntries(source.zip, exec);
@@ -315,7 +327,18 @@ export function createEchoSongIngestService({
     const title = text(input.title || mp3Tags.title || path.basename(source.mp3, path.extname(source.mp3)));
     const songUrl = text(input.songUrl) || `https://suno.com/song/${registryTrackId}`;
     const lyrics = text(input.lyrics || mp3Tags["lyrics-eng"] || mp3Tags.lyrics);
-    if (!lyrics) throw new Error("Visible or embedded lyrics are required for a vocal Echo Album song.");
+    const audioOnly = input.registrationMode === "audio-only";
+    if (audioOnly) {
+      if (lyrics) throw new Error("Lyrics found. Use normal intake to retain the written text.");
+      const ids = [wavProbe, mp3Probe].map((probe) => registryIdFrom(probe?.format?.tags?.comment));
+      const [wavSeconds, mp3Seconds] = [wavProbe, mp3Probe].map((probe) => Number(probe?.format?.duration));
+      if (![wavSeconds, mp3Seconds].every((s) => Number.isFinite(s) && s > 0) || Math.abs(wavSeconds - mp3Seconds) > 0.15) {
+        throw new Error("Audio-only master lengths must agree.");
+      }
+      if (!text(input.sourceBase) || ids.some((id) => id !== registryTrackId)) throw new Error("Audio-only intake needs an exact source base and matching master IDs.");
+      if (!archive.length || archive.some((entry) => entry.extension !== ".wav") || new Set(archive.map((entry) => safeSlug(entry.stemType))).size !== archive.length) throw new Error("Audio-only intake needs one WAV per stem role.");
+    }
+    if (!lyrics && !audioOnly) throw new Error("Visible or embedded lyrics are required for a vocal Echo Album song.");
     const songStore = readJson(songStorePath);
     const songbook = readJson(songbookPath);
     const existing = list(songStore.songs).find((song) => [song.audio?.registryTrackId, song.registryTrackId, song.lineage?.registryTrackId].includes(registryTrackId));
@@ -324,6 +347,18 @@ export function createEchoSongIngestService({
     const cardId = text(existing?.id) || `dear-papa-song-${songId}`;
     const authoredAt = nowIso(now);
     const runId = `echo-song-ingest-${safeSlug(title)}-${registryTrackId.slice(0, 8)}`;
+    if (audioOnly) {
+      const previous = get(runId);
+      if (previous?.state === "registered" && previous.song?.registrationMode === "audio-only"
+        && previous.song.id === cardId && previous.song.trackNumber === trackNumber
+        && list(songbook.songCards).some((row) => row.id === cardId && row.registryTrackId === registryTrackId)
+        && previous.source.registryTrackId === registryTrackId && existing?.id === previous.song.id
+        && previous.source.files.wav.sha256 === fileDigest(source.wav)
+        && previous.source.files.mp3.sha256 === fileDigest(source.mp3)
+        && previous.source.files.stemsZip.sha256 === fileDigest(source.zip)) return previous;
+      if (previous) throw new Error("Review the existing intake before starting another run.");
+      requireNewTrack({ id: cardId, songId, trackNumber }, registryTrackId, songStore, songbook);
+    }
     const manifest = {
       schemaVersion: ECHO_SONG_INGEST_SCHEMA,
       runId,
@@ -350,7 +385,8 @@ export function createEchoSongIngestService({
         albumId: "dear-papa-album",
         albumTitle: "Dear Papa",
         duration: Number(wavProbe?.format?.duration || mp3Probe?.format?.duration || 0),
-        model: text(input.model) || "v5.5",
+        model: text(input.model) || (audioOnly ? "" : "v5.5"),
+        ...(audioOnly ? { registrationMode: "audio-only" } : {}),
         styles: list(input.styles).length ? input.styles.map(text).filter(Boolean) : text(input.style).split(",").map(text).filter(Boolean),
         bpm: Number(input.bpm || text(input.style).match(/(\d+(?:\.\d+)?)\s*BPM/i)?.[1] || 0),
         lyrics,
@@ -366,6 +402,7 @@ export function createEchoSongIngestService({
       }),
       outputs: {},
     };
+    if (audioOnly) updateStage(manifest, "analysis", "waiting", "Masters and stems identified. Written lyrics and timing are unavailable.");
     return persist(manifest);
   }
   function register(runId = "") {
@@ -376,6 +413,13 @@ export function createEchoSongIngestService({
       const registeredSong = list(currentStore.songs).find((song) => [song.audio?.registryTrackId, song.registryTrackId, song.lineage?.registryTrackId].includes(manifest.source.registryTrackId));
       if (registeredSong && list(registeredSong.stems).length && list(registeredSong.stems).every((stem) => stem.format === "wav")) return manifest;
     }
+    const audioOnly = manifest.song.registrationMode === "audio-only";
+    if (audioOnly) {
+      requireNewTrack(manifest.song, manifest.source.registryTrackId, readJson(songStorePath), readJson(songbookPath));
+      for (const file of Object.values(manifest.source.files)) {
+        if (fileDigest(file.path) !== file.sha256) throw new Error("Source changed since inspection.");
+      }
+    }
     const runRoot = path.dirname(manifestPath(manifest.runId));
     const assetRoot = path.join(runRoot, "assets");
     const sourceRoot = path.join(assetRoot, "source");
@@ -384,14 +428,21 @@ export function createEchoSongIngestService({
     const sourceWav = copyFile(manifest.source.files.wav.path, path.join(sourceRoot, "song.wav"));
     const sourceZip = copyFile(manifest.source.files.stemsZip.path, path.join(sourceRoot, "stems.zip"));
     const extracted = extractArchive(sourceZip, manifest.source.files.stemsZip.entries, stemsRoot, spawn);
-    fs.writeFileSync(path.join(sourceRoot, "lyrics.txt"), `${manifest.song.lyrics}\n`, { mode: 0o600 });
+    if (!audioOnly) fs.writeFileSync(path.join(sourceRoot, "lyrics.txt"), `${manifest.song.lyrics}\n`, { mode: 0o600 });
     fs.writeFileSync(path.join(sourceRoot, "style.txt"), `${manifest.song.styles.join(", ")}\n`, { mode: 0o600 });
     const preferredStems = [...new Map(extracted.sort((left, right) => Number(left.extension === ".wav") - Number(right.extension === ".wav")).map((stem) => [stem.stemType.toLowerCase(), stem])).values()]
       .sort((left, right) => left.stemType.localeCompare(right.stemType));
     const lyricTimings = buildProvisionalLyricTiming(manifest.song.lyrics, manifest.song.duration);
     const timestamp = nowIso(now);
+    const priorDigests = [songStorePath, songbookPath].map(fileDigest);
     const store = readJson(songStorePath);
     const songbook = readJson(songbookPath);
+    if (audioOnly) {
+      requireNewTrack(manifest.song, manifest.source.registryTrackId, store, songbook);
+      for (const [file, receipt] of [[sourceWav, manifest.source.files.wav], [sourceMp3, manifest.source.files.mp3], [sourceZip, manifest.source.files.stemsZip]]) {
+        if (fileDigest(file) !== receipt.sha256) throw new Error("Copied source digest mismatch.");
+      }
+    }
     const storeIndex = list(store.songs).findIndex((song) => [song.audio?.registryTrackId, song.registryTrackId, song.lineage?.registryTrackId].includes(manifest.source.registryTrackId));
     const priorStoreSong = storeIndex >= 0 ? store.songs[storeIndex] : {};
     const knowledge = normalizeKnowledge({
@@ -400,7 +451,7 @@ export function createEchoSongIngestService({
       passId: manifest.research.passId,
       authoredAt: manifest.research.authoredAt,
     }, manifest.song);
-    const lyricSha = sha256(manifest.song.lyrics);
+    const lyricSha = audioOnly ? null : sha256(manifest.song.lyrics);
     const storeSong = {
       ...priorStoreSong,
       schemaVersion: "hapa.song-card.v1",
@@ -429,6 +480,12 @@ export function createEchoSongIngestService({
       createdAt: priorStoreSong.createdAt || timestamp,
       updatedAt: timestamp,
     };
+    if (audioOnly) {
+      storeSong.lyrics = { status: "not_found", text: "", sourceKind: "missing", timingStatus: "unavailable" };
+      storeSong.lyricTimingSource = { source: "unavailable", confidence: null, quality: { qualityStatus: "unavailable", humanReviewed: false } };
+      storeSong.attribution.rightsStatus = "unreviewed";
+      storeSong.authorship = { author: manifest.song.author, rightsStatus: "unreviewed" };
+    }
     if (storeIndex >= 0) store.songs[storeIndex] = storeSong; else store.songs.push(storeSong);
     store.songs.sort((left, right) => Number(left.trackNumber || 0) - Number(right.trackNumber || 0));
     store.audit = { ...(store.audit || {}), ...auditSongStore(store.songs), lastIncrementalIngestRunId: manifest.runId };
@@ -448,13 +505,14 @@ export function createEchoSongIngestService({
       sunoUrl: manifest.source.songUrl,
       title: manifest.song.title,
       author: manifest.song.author,
-      lyrics: { ...storeSong.lyrics, timingLineCount: lyricTimings.length, timingConfidence: 0.35, timingQuality: storeSong.lyricTimingSource.quality },
+      lyrics: { ...storeSong.lyrics, timingLineCount: lyricTimings.length, timingConfidence: audioOnly ? null : 0.35, timingQuality: storeSong.lyricTimingSource.quality },
       sourceAnchors: [{ id: `suno-song-${manifest.source.registryTrackId.slice(0, 8)}`, kind: "suno-song", title: manifest.song.title, path: runRoot, registryTrackId: manifest.source.registryTrackId, confidence: "hard" }],
       sync: { schemaVersion: "hapa.dear-papa-song-card-sync.v1", registryTrackId: manifest.source.registryTrackId, localPath: sourceWav, stemCount: preferredStems.length, stemTypes: preferredStems.map((stem) => stem.stemType), updatedAt: timestamp },
       lineage: storeSong.lineage,
       createdAt: priorCard.createdAt || timestamp,
       updatedAt: timestamp,
     };
+    if (audioOnly) card.authorship = storeSong.authorship;
     if (bookIndex >= 0) songbook.songCards[bookIndex] = card; else songbook.songCards.push(card);
     songbook.songCards.sort((left, right) => Number(left.trackNumber || 0) - Number(right.trackNumber || 0));
     songbook.summary = { ...(songbook.summary || {}), songCards: songbook.songCards.length, withLyrics: songbook.songCards.filter((song) => text(song.lyrics?.text)).length };
@@ -463,6 +521,10 @@ export function createEchoSongIngestService({
     fs.mkdirSync(backupRoot, { recursive: true, mode: 0o700 });
     copyFile(songStorePath, path.join(backupRoot, "hapa-songs-store.json"));
     copyFile(songbookPath, path.join(backupRoot, "dear-papa-songbook.json"));
+    for (const [index, source] of [songStorePath, songbookPath].entries()) {
+      const saved = fileDigest(path.join(backupRoot, path.basename(source)));
+      if (priorDigests[index] !== saved || saved !== fileDigest(source)) throw new Error("Backup digest mismatch.");
+    }
     atomicWriteJson(songStorePath, store);
     atomicWriteJson(songbookPath, songbook);
     Object.assign(manifest.custody, { sourceCopied: true, storeRegistered: true, repositoryMediaWrites: false, runtimeRoot: runRoot, backupRoot });
@@ -473,6 +535,10 @@ export function createEchoSongIngestService({
     updateStage(manifest, "prompts", knowledge.referenceImagePrompts.length ? "complete" : "waiting", knowledge.referenceImagePrompts.length ? `${knowledge.referenceImagePrompts.length} provider-safe card prompts attached.` : "No image prompts have been attached yet.", knowledge.referenceImagePrompts.slice(0, 3).map((entry) => entry.referenceTitle));
     updateStage(manifest, "images", knowledge.referenceImagePrompts.length ? "ready" : "waiting", knowledge.referenceImagePrompts.length ? `Run the song-scoped image lane for ${manifest.song.id}.` : "Image generation waits for prompts.");
     updateStage(manifest, "director", "ready", "The Song Card, masters, stems, lyrics, provisional timing, and reference packet are available to Director planning; final readiness waits for card/loop completion.", [manifest.song.title, `${preferredStems.length} stems`, `${lyricTimings.length} timed lines`]);
+    if (audioOnly) {
+      updateStage(manifest, "analysis", "waiting", "Audio registered. Written lyrics and measured timing are unavailable.");
+      updateStage(manifest, "director", "waiting", "Audio is available for listening. Lyric-based direction is pending.");
+    }
     return persist(manifest);
   }
   function recordImageRun(runId, imageStatus = {}) {
