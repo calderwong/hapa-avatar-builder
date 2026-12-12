@@ -1,6 +1,7 @@
 {
   "schemaVersion": "hapa.node.v1",
   "id": "hapa-avatar-builder",
+  "intention": "Avatar Card builder, media healing workbench, Tarot Library manager, and 3D Tarot Draw operator app",
   "aliases": [
     "hapa-app-hapa-avatar-builder",
     "Hapa Avatar Builder"
@@ -19,22 +20,22 @@
     "evidence": "docs/API_CLI_UI_PARITY.md"
   },
   "role": "Avatar Card builder, media healing workbench, Tarot Library manager, and 3D Tarot Draw operator app",
-  "localRoot": "/Users/calderwong/Documents/Codex/2026-06-10/files-mentioned-by-the-user-screenshot/outputs/hapa-avatar-builder",
-  "desktopAlias": "/Users/calderwong/Desktop/hapa-avatar-builder",
+  "localRoot": ".",
+  "desktopAlias": "$HOME/Desktop/hapa-avatar-builder",
   "defaultPorts": {
     "api": 8787,
     "vite": 5178,
     "desktopStatic": 8797
   },
   "launch": {
-    "cwd": "/Users/calderwong/Documents/Codex/2026-06-10/files-mentioned-by-the-user-screenshot/outputs/hapa-avatar-builder",
+    "cwd": ".",
     "dev": "npm run dev",
     "api": "npm run api",
     "desktop": "npm run desktop"
   },
   "deprecatedDuplicates": [
     {
-      "path": "/Users/calderwong/pinokio/api/hapa-avatar-builder-desktop/app",
+      "path": "$HOME/pinokio/api/hapa-avatar-builder-desktop/app",
       "reason": "Accidental Pinokio branch with Tarot Library data/UI but no Three.js Tarot Draw source."
     }
   ],
@@ -126,7 +127,7 @@
     "The API and dedicated desktop launcher bind loopback by default; privileged Card-origin operations require bearer auth.",
     "This node became canonical after merging the Pinokio app data back into the 3D Tarot Draw build.",
     "As of 2026-06-23 the canonical app also includes the Tarot Library management surface from the Pinokio branch.",
-    "The Desktop Finder wrapper should resolve to /Users/calderwong/Desktop/hapa-avatar-builder/Hapa Avatar Builder.app.",
+    "The Desktop Finder wrapper should resolve to $HOME/Desktop/hapa-avatar-builder/Hapa Avatar Builder.app.",
     "Large runtime JSON/media are local state and are ignored by Git by protocol."
   ],
   "livingLightIntegration": {

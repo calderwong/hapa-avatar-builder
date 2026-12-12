@@ -4,6 +4,23 @@ Hapa Avatar Builder is a local-first visual workbench for creating Avatar Cards 
 
 [Open the live Red, Blue, and Green demo](https://calderwong.github.io/hapa-avatar-builder/?view=builder&stargateDemo=1) · [Watch the Codex Build Week demo](https://youtu.be/Y-RR2AwnH5A) · [Open the judge quickstart](docs/submission/JUDGE_QUICKSTART.md) · [Read the Build Week scope](docs/submission/CODEX_BUILD_WEEK_CUTOFF_AND_CHANGE_AUDIT.md)
 
+## Start here
+
+This repository publishes the Avatar Builder source with a compact demo.
+Use the [agent guide](AGENTS.md), [node manifest](hapa-node.json),
+[surface parity guide](docs/API_CLI_UI_PARITY.md) and
+[Hapa front door](https://github.com/calderwong/hapa) to choose an integration.
+
+| Goal | Use | What it verifies |
+| --- | --- | --- |
+| Explore public Cards | [Hosted demo](https://calderwong.github.io/hapa-avatar-builder/) | Static, disposable interactions with curated fixtures |
+| Check the same package locally | From the checkout run `npm ci`, then `npm run build:pages` | Production bundle and public demo asset checks |
+| Edit your own Cards | Follow [local startup](#run) | Your local store and explicitly configured services |
+
+The Pages workflow runs on every push to main. Its build uses the existing
+public data and demo assets. Do not add personal data, run receipts or local
+runtime stores to the public package.
+
 ## What you can do
 
 | Area | What it does | How to use it |
@@ -88,30 +105,14 @@ Hapa Avatar Builder is a neonblade+ operator app for assembling avatar media int
 
 ## Source Of Truth
 
-Use the repository root of the current checkout as the source of truth. On
-Calder's workstation, the stable operator-facing alias is:
+Use the repository root and [manifest](hapa-node.json) to identify the
+source. A clean checkout intentionally supplies three public profiles through
+`fixtures/build-week/judge-data/`. A private installation can have a much
+larger library under its ignored `data/` directory. Counts from an older
+installation do not determine whether a clone is current.
 
-```text
-/Users/calderwong/Desktop/hapa-avatar-builder
-```
-
-That alias currently resolves to the historical Codex working checkout:
-
-```text
-/Users/calderwong/Documents/Codex/2026-06-10/files-mentioned-by-the-user-screenshot/outputs/hapa-avatar-builder
-```
-
-As of 2026-06-29, this merged checkout has 74 unique Avatar Builder cards in `data/avatar-store.json`. Agents should verify 70+ cards before treating any Avatar Builder folder as current.
-
-Do not use this older non-Pinokio desktop export as source of truth:
-
-```text
-/Users/calderwong/Documents/Codex/2026-06-12/can-you-create-a-desktop-version/outputs/hapa-avatar-builder-desktop
-```
-
-That export has only 32 cards and predates the merged Avatar Builder library.
-
-The duplicate Pinokio copy at `/Users/calderwong/pinokio/api/hapa-avatar-builder-desktop/app` is deprecated and should only be used as historical provenance or backup data. That branch had the Tarot Library management surface but lacked the Three.js `Tarot Draw` table.
+Older desktop exports and the deprecated Pinokio copy are historical sources.
+Keep local data separate and check provenance before considering a merge.
 
 The canonical app now contains both Tarot surfaces:
 
@@ -165,13 +166,16 @@ The sample Red/Reaper card has two names, so the total contract is 43 required s
 
 ## Run
 
+From the repository root use Node 22 and the committed lockfile.
+The development command starts the local API and Vite together.
+The hosted static demo needs neither process.
+
 ```bash
-cd /Users/calderwong/Desktop/hapa-avatar-builder
-npm install
+npm ci
 npm run dev
 ```
 
-Open the UI at:
+Once Vite is running, open the UI at:
 
 ```text
 http://127.0.0.1:5178
@@ -196,11 +200,11 @@ npm run desktop
 
 Desktop launch note: `8787` may already be occupied by an API-only helper process. The Electron shell now checks for a Hapa Avatar Builder HTML UI before loading a port, reuses an existing UI server such as `8789` when present, or starts its own static API server on a free fallback port. If the desktop app opens blank or shows API JSON, check `logs/desktop-launcher.log` and verify `/` returns the Hapa Avatar Builder HTML, not only `/api/health`.
 
-Dedicated desktop launchers:
+Optional macOS launchers on a configured desktop:
 
 ```text
-/Users/calderwong/Desktop/Launch Hapa Avatar Builder.app
-/Users/calderwong/Desktop/Launch Hapa Avatar Builder.command
+~/Desktop/Launch Hapa Avatar Builder.app
+~/Desktop/Launch Hapa Avatar Builder.command
 ```
 
 These launchers call `scripts/launch-desktop-dedicated.zsh`, reuse a currently healthy canonical UI/API on `8797`, and launch Electron with `HAPA_AVATAR_DESKTOP_URL` pinned to that endpoint. Every health probe recomputes Echo delivery freshness against the service's boot identity. A fresh app launch—after the previous Electron window has exited—restarts the canonical API with the app, and a repeat launch also restarts the API when its current source signature is stale; an already-running healthy Builder is simply focused. Launch preparation is single-flight: repeated clicks wait for the first preparation instead of starting competing builds. Electron's native single-instance behavior remains the fallback that focuses or recreates the one window. A registered canonical service that is listening but temporarily too busy to answer a probe is preserved and opened rather than misclassified and restarted. When the server is absent, the launcher reuses the existing certified application bundle instead of walking the source tree or rebuilding. It builds only when that artifact is missing or an operator explicitly sets `HAPA_AVATAR_FORCE_REBUILD=1`; after intentional UI source edits, run `npm run build` once (or force the next launch) to publish them. The launcher preserves existing Builder windows by default; `HAPA_AVATAR_REPLACE_DESKTOP=1` is the explicit stale-shell recovery path. Port `8794` is reserved exclusively for the canonical Overcard host, and `8799` is reserved for the optional desktop operator console. If the optional console port is occupied, the Builder opens without that diagnostic helper instead of failing.
@@ -292,17 +296,10 @@ The later cost-focused exact-nine benchmark uses Terra-low, exact-three optical 
 
 ## Canonical Hapa Node
 
-This checkout is registered as `hapa-avatar-builder`, the canonical local Avatar Builder app node. The Desktop route is:
-
-```text
-/Users/calderwong/Desktop/hapa-avatar-builder
-```
-
-The app was recovered as the canonical source after a duplicate Pinokio build diverged from the Three.js Tarot Draw build. The merge preserved the 3D Tarot Draw UI and imported the Pinokio runtime data without overwriting conflicting Avatar IDs. Runtime stores and media remain local-first data under `data/` and are ignored by Git by protocol.
-
-On 2026-06-23, the Desktop Finder wrapper `/Users/calderwong/Desktop/Hapa Avatar Builder.app` was repointed from the deprecated Pinokio wrapper to this canonical checkout.
-On 2026-06-23, the wrapper was also made self-contained so it builds this checkout and runs `npm run desktop` directly instead of trying to trampoline through `launch-avatar-builder.command`.
-On 2026-06-24, `/Users/calderwong/Desktop/Launch Hapa Avatar Builder.app` and `/Users/calderwong/Desktop/Launch Hapa Avatar Builder.command` were added as dedicated launcher entry points that pin Electron to a UI-serving static API port.
+The canonical node ID is `hapa-avatar-builder`. Hosted previews and local
+checkouts share this ID but operate on distinct data. The old Pinokio merge
+preserved the 3D Tarot Draw and Tarot Library in one application. Historical
+desktop wrappers are optional and depend on local installation paths.
 
 Primary protocol files:
 
@@ -534,8 +531,8 @@ See `docs/SONG_CARD_MINTING.md` for custody, recovery, migration, timestamp prin
 - `server/api.mjs` exposes the local process API.
 - `cli/avatar-builder.mjs` exposes the agent/process CLI.
 - `electron/main.cjs` runs the desktop shell.
-- `data/avatar-store.json` contains the Red/Reaper scaffold.
-- `data/kanban.json` contains the filled delivery board.
+- `data/avatar-store.json` is the ignored local Avatar store. The public fallback lives under `fixtures/build-week/judge-data/`.
+- `data/kanban.json`, when present, is local runtime state.
 
 Campfire stage direction ownership and current integration limits: [Campfire direction](docs/CAMPFIRE_DIRECTION.md).
 
