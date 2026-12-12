@@ -176,3 +176,13 @@ Hell Week Avatar foundations (2026-10-30): native searchable multi-select and pe
 
 
 Hell Week semantic v2 (2026-10-30): new native/CLI runs index original files incrementally, discover zero/many Cards with paged continuation, retain repeated-source evidence and optionally pause after discovery or an image batch. IPC adds `prepareMore`; CLI adds `prepare ID`, `--design-only`, and `--images=COUNT`; `--max-cards` is retired. Status returns bounded Card pages (24 default, 48 maximum) and 25 recent runs (50 maximum); known run IDs remain directly addressable. V1 runs stay on the legacy router. External run records share the existing registered store cap; no raw-source/media mirror, new paid HTTP route, or automatic background resume.
+
+## Artwork mana
+
+| Card details | Loopback GET | Builder CLI |
+| --- | --- | --- |
+| Artwork mana and exact profile export | `/api/card-mana?kind=…&id=…` | `node cli/card-mana.mjs get KIND ID` |
+| Run details and coverage | `/api/card-mana/status` | `node cli/card-mana.mjs status` |
+| Automatic on save and import detection | Read through the selected family's index | `node cli/card-mana.mjs scan` for bulk recovery |
+
+See [Artwork mana](CARD_MANA.md) for source selection, measurement and grouping.

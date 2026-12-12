@@ -1,3 +1,4 @@
+import CardManaPanel from "./CardManaPanel.jsx";
 import HellWeekForge from "./HellWeekForge.jsx";
 import { useEffect, useState, useRef } from "react";
 import {
@@ -598,6 +599,7 @@ function DevProtoHellWeekLibrary({ onExpand, onPreview, onPreviewHide }) {
               </div>
             </div>
 
+            <CardManaPanel kind="hell-week" cardId={selectedCard.id} artwork={imageAsset?.uri} />
             {/* Lore/Narrative */}
             <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>

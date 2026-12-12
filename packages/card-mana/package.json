@@ -1,0 +1,16 @@
+{
+  "name": "@hapa/card-mana",
+  "version": "1.0.0",
+  "description": "Portable, exact eight-color Hapa mana profiles from visible sRGB card pixels.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./node": "./node.js"
+  },
+  "optionalDependencies": {
+    "sharp": "0.34.5"
+  },
+  "sideEffects": false,
+  "files": ["index.js", "node.js", "README.md", "LICENSE"]
+}

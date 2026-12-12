@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hapa Card Mana"
+  short_description: "Measure exact color ratios for cards, games and crafting"
+  default_prompt: "Use $hapa-card-mana to measure this artwork and keep its exact color fractions for crafting."

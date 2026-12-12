@@ -10,6 +10,7 @@
     "hapa-avatar": "cli/avatar-builder.mjs"
   },
   "scripts": {
+    "card-mana": "node cli/card-mana.mjs",
     "dev": "node scripts/build-living-light-native.mjs && concurrently -k -n API,UI -c cyan,magenta \"HAPA_AVATAR_TRUST_LOCAL_UI=1 node server/api.mjs --port 8787\" \"vite --host 127.0.0.1 --port 5178\"",
     "api": "node server/api.mjs --port 8787",
     "build": "node scripts/build-living-light-native.mjs && node scripts/build-echo-delivery-runtime.mjs",
@@ -258,6 +259,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
+    "sharp": "0.34.5",
     "three": "^0.184.0",
     "three-nebula": "^11.1.0",
     "vite": "^8.0.12",

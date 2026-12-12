@@ -1,0 +1,102 @@
+/* The resource stripe is measured art. Only completion state uses UI colors. */
+.card-mana {
+  container: mana / inline-size;
+  min-width: 0;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, rgba(246,201,109,.045), transparent 46%), var(--hapa-bg-raised);
+  border: 1px solid var(--hapa-line);
+  border-radius: var(--hapa-radius-control);
+  color: var(--hapa-ink);
+  font: 12px/1.45 var(--hapa-font);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.tarot-inspector .card-mana,
+.place-editor .card-mana,
+.scene-editor-panel .card-mana { margin-block: 10px; }
+.card-mana span { font: inherit; text-transform: none; color: inherit; letter-spacing: normal; }
+.card-mana .cm-head,
+.card-mana .cm-head b,
+.card-mana .cm-receipt summary,
+.card-mana .cm-receipt summary span,
+.card-mana .cm-download { display: flex; align-items: center; gap: 6px; }
+.card-mana .cm-head { justify-content: space-between; flex-wrap: wrap; }
+.card-mana .cm-head b {
+  font: 650 11px/1.25 var(--hapa-mono);
+  text-transform: uppercase;
+  letter-spacing: .075em;
+  color: var(--hapa-type-resource);
+  margin-right: auto;
+}
+.card-mana .cm-head span { font-size: 11px; color: var(--hapa-muted); }
+.card-mana[data-status="ready"] .cm-head span { color: var(--hapa-neon-cyan); }
+.card-mana[data-status="error"] .cm-head span { color: var(--hapa-type-danger); }
+.card-mana .cm-head button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  place-items: center;
+  background: var(--hapa-glass);
+  color: var(--hapa-muted);
+  border: 1px solid var(--hapa-line);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color var(--hapa-t-hover);
+}
+.card-mana .cm-head button:disabled { cursor: wait; opacity: .6; }
+.card-mana .cm-head button:hover:not(:disabled),
+.card-mana .cm-receipt summary:hover,
+.card-mana .cm-download:hover { color: var(--hapa-ink); }
+.card-mana :is(summary,a,button):focus-visible { outline: 2px solid var(--hapa-neon-cyan); outline-offset: 2px; }
+.card-mana .cm-spectrum { display: flex; height: 8px; overflow: hidden; border-radius: 3px; outline: 1px solid var(--hapa-line); }
+.card-mana .cm-spectrum i { display:block; min-width: 0; }
+.card-mana .cm-mix { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px 18px; }
+.card-mana .cm-channel { display: flex; align-items: center; gap: 5px; }
+.card-mana .cm-channel i { width: 8px; height: 8px; border-radius: 50%; outline: 1px solid #ffffff57; }
+.card-mana .cm-channel span { font-weight: 500; }
+.card-mana .cm-channel b { margin-left: auto; font: 500 11px var(--hapa-mono); }
+.card-mana .cm-copy { color: var(--hapa-muted); }
+.card-mana .cm-receipt { min-width: 0; padding-top: 7px; border-top: 1px solid var(--hapa-line); }
+.card-mana .cm-receipt summary {
+  flex-wrap: wrap;
+  font: 500 11px/1.45 var(--hapa-font);
+  color: var(--hapa-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.card-mana .cm-receipt summary::-webkit-details-marker { display: none; }
+.card-mana .cm-receipt summary::before { content: "›"; color: var(--hapa-neon-gold); font: 15px/1 var(--hapa-mono); }
+.card-mana .cm-receipt[open] summary::before { transform: rotate(90deg); }
+.card-mana .cm-receipt summary span:first-child { margin-right: auto; }
+.card-mana .cm-receipt > * + * { margin-top: 9px; }
+.card-mana .cm-table { display: grid; gap: 3px; font: 11px/1.45 var(--hapa-mono); }
+.card-mana .cm-table > div { display: grid; grid-template-columns: 1fr 1.8fr 2fr; gap: 6px; text-align: right; }
+.card-mana .cm-table span:first-child { text-align: left; }
+.card-mana .cm-table [role="columnheader"] { color: var(--hapa-muted); }
+.card-mana .cm-facts { padding-top: 7px; border-top: 1px solid var(--hapa-line); color: var(--hapa-muted); font-size: 11px; }
+.card-mana .cm-hash { font: 10px/1.5 var(--hapa-mono); user-select: all; }
+.card-mana .cm-download { color: var(--hapa-neon-cyan); text-decoration: none; font-size: 12px; }
+@container mana (min-width: 560px) {
+  .card-mana .cm-mix { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px 20px; }
+}
+@container mana (max-width: 276px) {
+  .card-mana .cm-mix { gap: 5px 12px; }
+  .card-mana .cm-channel { font-size: 11px; gap: 4px; }
+  .card-mana .cm-channel b { font-size: 10px; }
+  .card-mana .cm-table { font-size: 10px; }
+}
+@container mana (max-width: 244px) {
+  .card-mana .cm-mix { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-mana .cm-head button { transition: none; }
+}

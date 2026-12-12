@@ -1,3 +1,4 @@
+import { DrawCardMana, notifyManaSaved } from "./CardManaPanel.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { BadgeCheck, BookOpenCheck, Camera, CircleDot, Film, Grid3X3, Images, Link2, ListChecks, Maximize2, Mic, Minimize2, Network, Pause, Play, Plus, QrCode, RefreshCw, Route, Search, Shuffle, Sparkles, Smartphone, Upload, UserRound, Volume2, Waves, X } from "lucide-react";
@@ -3856,6 +3857,7 @@ export default function TarotDraw3DView({ cards = [], avatarId = "local-operator
         drawScene: card.drawScene,
         sceneSnapshot: tarotDrawSceneSnapshot(savedCard) || card.sceneSnapshot
       };
+      notifyManaSaved("tarot");
       onTarotSceneSaved?.({ card: sceneCard, store, sceneSnapshot: sceneCard.sceneSnapshot });
       callGame("spawnSceneCard", {
         card: sceneCard,
@@ -5880,6 +5882,7 @@ export default function TarotDraw3DView({ cards = [], avatarId = "local-operator
                   </div>
                 </div>
               )}
+              <DrawCardMana card={selectedCard} apiBase={tarotDrawApiBase(apiBase)} />
               {selectedCardDetailRows.length > 0 && (
                 <dl className="tarot-card-detail-grid" aria-label={`${selectedCard.title} card identity`}>
                   {selectedCardDetailRows.slice(0, 12).map((row) => (

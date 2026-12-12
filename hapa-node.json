@@ -39,6 +39,7 @@
     }
   ],
   "capabilities": [
+    "Card mana / fractional pixel alignment / exact per-image weights",
     "Agents / Phamiliars",
     "Cards / Standards / Forging",
     "Media / Embodiment",
@@ -57,6 +58,9 @@
     "Avatar Voice Cards / style captures / Scripts / local cloned voice-overs / player bundles"
   ],
   "interfaces": {
+    "cardMana": "http://127.0.0.1:8787/api/card-mana?kind={kind}&id={id}",
+    "cardManaStatus": "http://127.0.0.1:8787/api/card-mana/status",
+    "cardManaCli": "npm run card-mana -- status",
     "apiHealth": "http://127.0.0.1:8787/api/health",
     "apiCapabilities": "http://127.0.0.1:8787/api/overcard/capabilities",
     "cli": "npm run cli -- --help",

@@ -1,3 +1,4 @@
+import CardManaPanel from "./CardManaPanel.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CirclePlay, Images, Maximize2, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
@@ -175,6 +176,7 @@ export default function EchoReferenceMediaLibrary({ apiBase = "", onOpenCard = (
           <div className="copy">
             <span>{sourceLabel(selected.source)} · {selected.loopVideo?.uri ? "loop available" : "still image"}</span>
             <h3>{selected.title}</h3>
+            <CardManaPanel kind="reference" cardId={selected.atlasCardId} artwork={selected.image?.uri} apiBase={apiBase} />
             {selected.referenceTitle !== selected.title && <p className="reference-title">Reference: {selected.referenceTitle}</p>}
             <section><h4>Why it connects</h4><p>{selected.connection?.why || selected.reviewPrompt || selected.summary || "No compact rationale is stored for this visual."}</p></section>
             {selected.memoryHook && <section><h4>Memory hook</h4><p>{selected.memoryHook}</p></section>}

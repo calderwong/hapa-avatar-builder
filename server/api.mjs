@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {createCardMana, cardManaResponse} from "./card-mana-auto.mjs";
 import {createEchoSongHealth} from './echo-song-health.mjs';
 import {AvatarMindOwner} from './avatar-mind-owner.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -305,6 +306,7 @@ import { createEchoSongIngestService } from "./echo-song-ingest.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const cardMana = createCardMana(ROOT, { readJson });
 const avatarMindRequest = new AsyncLocalStorage();
 const avatarMindOwner = new AvatarMindOwner(process.env.HAPA_AVATAR_MIND_OWNER_CONFIG || path.join(ROOT, 'data/avatar-mind-owner.json'),
   {authorize:()=>avatarMindRequest.getStore()?.local !== false});
@@ -1886,6 +1888,17 @@ async function route(req, res) {
   const url = new URL(req.url || "/", `${requestProtocol}://${req.headers.host || `127.0.0.1:${port}`}`);
   const pathname = decodeURIComponent(url.pathname);
 
+  if (req.method === "GET" && (pathname === "/api/card-mana" || pathname === "/api/card-mana/status")) {
+    res.setHeader("Cache-Control", "private, no-store");
+    if (!loopbackAddress(req.socket?.remoteAddress) || !loopbackAddress(url.hostname.replace(/^\[|\]$/g, ""))) {
+      sendJson(res, 403, { error: "local_only" });
+      return;
+    }
+    const [code, result] = await cardManaResponse(cardMana, url);
+    sendJson(res, code, result);
+    return;
+  }
+
   if (pathname === "/api/local-ui-session" && req.method === "POST") {
     if (!LOCAL_UI_SESSION_ENABLED) {
       sendJson(res, 403, { error: "trusted_local_ui_disabled", failClosed: true });
@@ -2771,7 +2784,7 @@ async function route(req, res) {
 
   if (pathname.startsWith('/api/echos/audio-atlas')) {
     audioAtlasService ||= createAudioAtlas({ root: ROOT, songStore: HAPA_SONG_STORE_PATH });
-    songAudioUploadService ||= createSongAudioUpload({ root: ROOT, storePath: HAPA_SONG_STORE_PATH, onSaved: () => invalidateJsonCache(HAPA_SONG_STORE_PATH) });
+    songAudioUploadService ||= createSongAudioUpload({ root: ROOT, storePath: HAPA_SONG_STORE_PATH, onSaved: () => { invalidateJsonCache(HAPA_SONG_STORE_PATH); cardMana.changed("song"); } });
     if (await handleAudioAtlas({ req, res, url, atlas: audioAtlasService, uploads: songAudioUploadService, requireAdmin, readBody, sendJson, serveLocalFile })) return;
   }
 
@@ -7439,6 +7452,7 @@ async function writeStore(store) {
     writeFile(STORE_PATH, `${JSON.stringify(canonicalStore, null, 2)}\n`, "utf8")
   );
   invalidateJsonCache(STORE_PATH);
+  cardMana.changed("avatar", canonicalStore);
   for (const avatar of store.avatars || []) {
     const persisted = canonicalStore.avatars.find(item => item.id === avatar.id);
     if (persisted?.mindOwner) avatar.mindOwner = persisted.mindOwner;
@@ -7466,8 +7480,10 @@ async function readSceneStore({ signal = null } = {}) {
 
 async function writeSceneStore(graph) {
   await mkdir(path.dirname(SCENE_STORE_PATH), { recursive: true });
-  await writeFile(SCENE_STORE_PATH, `${JSON.stringify(normalizeSceneGraph(graph), null, 2)}\n`, "utf8");
+  const normalizedStore = normalizeSceneGraph(graph);
+  await writeFile(SCENE_STORE_PATH, `${JSON.stringify(normalizedStore, null, 2)}\n`, "utf8");
   invalidateJsonCache(SCENE_STORE_PATH);
+  cardMana.changed("scene", normalizedStore);
 }
 
 async function readTarotStore() {
@@ -7485,8 +7501,10 @@ async function readTarotStore() {
 
 async function writeTarotStore(store) {
   await mkdir(path.dirname(TAROT_STORE_PATH), { recursive: true });
-  await writeFile(TAROT_STORE_PATH, `${JSON.stringify(normalizeTarotStore(store), null, 2)}\n`, "utf8");
+  const normalizedStore = normalizeTarotStore(store);
+  await writeFile(TAROT_STORE_PATH, `${JSON.stringify(normalizedStore, null, 2)}\n`, "utf8");
   invalidateJsonCache(TAROT_STORE_PATH);
+  cardMana.changed("tarot", normalizedStore);
 }
 
 async function createTarotDrawForge(body = {}, req = null) {
@@ -9270,6 +9288,7 @@ async function writeItemStore(store) {
     writeFile(ITEM_STORE_PATH, `${JSON.stringify(normalizedStore, null, 2)}\n`, "utf8")
   );
   invalidateJsonCache(ITEM_STORE_PATH);
+  cardMana.changed("item", normalizedStore);
 }
 
 async function readInventoryStore() {
@@ -9329,6 +9348,7 @@ async function writeHapaSongStore(store) {
   await mkdir(path.dirname(HAPA_SONG_STORE_PATH), { recursive: true });
   await writeFile(HAPA_SONG_STORE_PATH, `${JSON.stringify(normalizedStore, null, 2)}\n`, "utf8");
   invalidateJsonCache(HAPA_SONG_STORE_PATH);
+  cardMana.changed("song", normalizedStore);
 }
 
 async function projectSongCardMintHeadToMutableSong(songId, readModel) {

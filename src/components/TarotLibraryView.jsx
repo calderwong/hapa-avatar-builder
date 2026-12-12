@@ -1,3 +1,4 @@
+import CardManaPanel from "./CardManaPanel.jsx";
 import { useEffect, useRef, useState } from "react";
 import {
   BadgeCheck,
@@ -443,6 +444,7 @@ export default function TarotLibraryView({
               <strong>{selectedCard.title}</strong>
               <span>{tarotCardTypeLabel(selectedCard.cardType)} / {selectedCard.arcana} / {selectedCard.suit}</span>
             </article>
+            <CardManaPanel kind="tarot" cardId={selectedCard.id} artwork={selectedCard.asset?.uri} />
 
             <form className="tarot-card-form" onSubmit={(event) => event.preventDefault()}>
               <label>

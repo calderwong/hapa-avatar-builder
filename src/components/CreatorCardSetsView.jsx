@@ -1,3 +1,4 @@
+import CardManaPanel from "./CardManaPanel.jsx";
 import React, { useState, useMemo } from 'react';
 import BuilderOvercardPickupActions from '../overcard/BuilderOvercardPickupActions.jsx';
 import { 
@@ -525,6 +526,7 @@ export default function CreatorCardSetsView({
 
                     {/* Meta Details Panel */}
                     <div className="profile-details">
+                      <CardManaPanel kind="item" cardId={creatorCard.id} artwork={creatorHeroImage} />
                       <div className="section-group">
                         <div className="section-title"><Link2 size={14} /> Footprint Footnotes</div>
                         <div className="footprint-grid">
@@ -743,6 +745,7 @@ export default function CreatorCardSetsView({
 
                     {/* Details Panel */}
                     <div className="content-details">
+                      <CardManaPanel kind="item" cardId={selectedContentCard.id} artwork={selectedContentCard.mediaAssets?.[0]?.uri} />
                       <div className="section-group">
                         <div className="section-title"><FileText size={14} /> LLM Video Summary</div>
                         <div className="details-text-block summary-block" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -891,6 +894,7 @@ export default function CreatorCardSetsView({
 
                       {/* Sponsor Profile & Terms Details Panel */}
                       <div className="content-details">
+                        <CardManaPanel kind="item" cardId={selectedSponsorCard.id} artwork={selectedSponsorCard.sponsorProfile?.logo} />
                         {/* 1. Sponsorship Deal & Terms */}
                         <div className="section-group">
                           <div className="section-title"><Sparkles size={14} style={{ color: '#a855f7' }} /> Sponsorship Terms & Discount Deal</div>

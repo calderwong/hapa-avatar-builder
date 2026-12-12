@@ -1,3 +1,4 @@
+import CardManaPanel, { notifyManaSaved } from "./components/CardManaPanel.jsx";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AvatarWorkBoardPanel from './components/AvatarWorkBoardPanel.jsx';
 import WriterCharacterPanel from './components/WriterCharacterPanel.jsx';
@@ -1723,6 +1724,7 @@ export default function App({ overcardAdapter }) {
         const savedCount = results.filter((result) => result.status === "fulfilled").length;
         const failedCount = results.length - savedCount;
         if (savedCount) {
+          notifyManaSaved("avatar", "avatar-tarot");
           refreshSubscriberStatus();
           notify(`${savedCount} recovered avatar draft${savedCount === 1 ? "" : "s"} synced from ${source}`);
         }
@@ -1783,6 +1785,7 @@ export default function App({ overcardAdapter }) {
                 avatarPendingDrafts.current.delete(nextAvatar.id);
               }
               refreshSubscriberStatus();
+              notifyManaSaved("avatar", "avatar-tarot");
               markQueueReady("avatar-save", "Avatar save queue", `${nextAvatar.primaryName || nextAvatar.id} saved to API.`);
             })
             .catch((error) => {
@@ -2128,6 +2131,7 @@ export default function App({ overcardAdapter }) {
           clearWorldDraft();
           setApiState("api");
           setWorldSyncState("saved");
+          notifyManaSaved("place", "scene");
           if (options.successMessage) notify(options.successMessage);
           refreshSubscriberStatus();
           markQueueReady("world-save", "World save queue", "World graph saved to API.");
@@ -2170,6 +2174,7 @@ export default function App({ overcardAdapter }) {
       clearWorldDraft();
       setApiState("api");
       setWorldSyncState("saved");
+      notifyManaSaved("place", "scene");
       refreshSubscriberStatus();
       markQueueReady("world-save", "World save queue", `${payload.attached || assets.length} Scene assets saved to API.`);
       return true;
@@ -2240,6 +2245,7 @@ export default function App({ overcardAdapter }) {
           setTarotSyncState("saved");
           if (options.successMessage) notify(options.successMessage);
           refreshSubscriberStatus();
+          notifyManaSaved("tarot");
           markQueueReady("tarot-save", "Tarot save queue", "Tarot store saved to API.");
         })
         .catch((error) => {
@@ -2303,6 +2309,7 @@ export default function App({ overcardAdapter }) {
         if (!res.ok) throw new Error(`Item save failed: ${res.status}`);
         setApiState("api");
         refreshSubscriberStatus();
+        notifyManaSaved("item");
         markQueueReady("item-save", "Item save queue", "Item manager store saved to API.");
       })
       .catch((error) => {
@@ -2374,6 +2381,7 @@ export default function App({ overcardAdapter }) {
         if (!res.ok) throw new Error(`Hapa Songs save failed: ${res.status}`);
         setApiState("api");
         setSongDataMode("full");
+        notifyManaSaved("song");
         refreshSubscriberStatus();
       })
       .catch(() => {
@@ -4889,6 +4897,7 @@ function ItemManagerView({
                 ))}
               </div>
             )}
+            <CardManaPanel kind="item" cardId={selectedItem.id} artwork={itemPreviewUri(selectedItem)} />
             <div className="item-editor-grid">
               <label>
                 <span>Title</span>
@@ -5319,6 +5328,7 @@ function AvatarShowcaseView({
         <ShowcaseStatMeter label="Relationship Web" value={Math.min(100, summary.counts.relationships * 8)} />
         <ShowcaseStatMeter label="Media Coverage" value={Math.min(100, avatar.assets.length)} />
         <ShowcaseStatMeter label="Loadout Depth" value={Math.min(100, (loadoutSectionCardCount + kitAssets.length) * 6)} />
+        <CardManaPanel kind={avatar.isHellWeek ? "hell-week" : "avatar"} cardId={avatar.id} artwork={heroAsset?.uri} />
       </section>
 
       <section className="showcase-gallery panel hapa-panel" data-variant="hot">
@@ -6212,6 +6222,8 @@ function HapaSongsView({
               </div>
             </div>
 
+            <CardManaPanel kind="song" cardId={selectedSong.id || selectedSong.cardId || selectedSong.songId}
+              artwork={selectedSong.audio?.coverUri || selectedSong.coverUri || selectedSong.media?.[0]?.uri} />
             <div className="song-schema-grid">
               <StatusChip label="LYRICS" value={selectedSong.lyrics?.status || "missing"} tone={selectedSong.lyrics?.text ? "cyan" : "orange"} />
               <StatusChip label="TIMINGS" value={selectedSong.lyricTimings?.length || 0} tone="fuchsia" />
@@ -6771,6 +6783,7 @@ function ShowcaseCardDetailModal({ card, onClose }) {
               </div>
             )}
 
+            <CardManaPanel kind="item" cardId={card.sourceItemId || card.id} artwork={previewUri} />
             <div className="showcase-card-detail-sections">
               {detailSections.map((section) => (
                 <section key={section.id} className={section.prominence ? `is-${section.prominence}` : undefined}>
@@ -10267,6 +10280,8 @@ function ScenesWorkflowView({
 
         {selectedPlace && (
           <form className="place-editor hapa-panel" data-variant="resting" onSubmit={(event) => event.preventDefault()}>
+            <CardManaPanel kind="place" cardId={selectedPlace.id}
+              artwork={selectedPlace.placeCard?.imageUri || selectedPlace.placeCard?.asset?.uri || selectedPlace.imageUri} />
             <label>
               <span>Place name</span>
               <BufferedTextInput value={selectedPlace.name} onCommit={(value) => onUpdatePlace({ name: value })} />
@@ -10331,6 +10346,7 @@ function ScenesWorkflowView({
         {selectedScene ? (
           <>
             <section className="scene-editor-panel panel hapa-panel" data-variant="hot">
+              <CardManaPanel kind="scene" cardId={selectedScene.id} artwork={selectedScene.imageUri || selectedScene.assets?.[0]?.uri} />
               <div className="scene-editor-grid">
                 <label>
                   <span>Scene title</span>
