@@ -1,5 +1,7 @@
 # Hapa Avatar Builder
 
+[Interface coverage and verification](docs/FEATURE_PARITY.md)
+
 Hapa Avatar Builder is a local-first visual workbench for creating Avatar Cards and connecting them to media, skills, protocols, items, scenes, lore, songs, and other Cards. It also includes a 3D Tarot Draw where those Cards can be arranged, explored, saved as scenes, and used to form collaboration contexts.
 
 [Open the live Red, Blue, and Green demo](https://calderwong.github.io/hapa-avatar-builder/?view=builder&stargateDemo=1) · [Watch the Codex Build Week demo](https://youtu.be/Y-RR2AwnH5A) · [Open the judge quickstart](docs/submission/JUDGE_QUICKSTART.md) · [Read the Build Week scope](docs/submission/CODEX_BUILD_WEEK_CUTOFF_AND_CHANGE_AUDIT.md)
