@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import {createEchoSongHealth} from './echo-song-health.mjs';
+import {AvatarMindOwner} from './avatar-mind-owner.mjs';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {authorizeVoiceConsumer} from './avatar-voice-consumer.mjs';
 import {readEchoSavedCut} from './echo-saved-cut-reader.mjs';
 import { createSongAudioUpload } from './song-audio-upload.mjs';
@@ -303,6 +305,9 @@ import { createEchoSongIngestService } from "./echo-song-ingest.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const avatarMindRequest = new AsyncLocalStorage();
+const avatarMindOwner = new AvatarMindOwner(process.env.HAPA_AVATAR_MIND_OWNER_CONFIG || path.join(ROOT, 'data/avatar-mind-owner.json'),
+  {authorize:()=>avatarMindRequest.getStore()?.local !== false});
 const ECHO_TAROT_EDITION_PATH = process.env.HAPA_ECHO_TAROT_EDITION
   || path.join(ROOT, "resources/echo-album/hapa-tarot-echoes-v1.json");
 const DEFAULT_HAPA_MUSIC_VIZ_ROOT = path.join(homedir(), "Desktop", "hapa-music-viz");
@@ -1193,7 +1198,7 @@ async function handleServerRequest(req, res) {
   try {
     const localUiRedirect = loopbackUiRedirect(req,{primaryPort:port,policy:livingLightLocalUiPolicy,active:livingLightLocalUiHandle?.state==='listening'});
     if (localUiRedirect) {res.writeHead(302,{'Location':localUiRedirect,'Cache-Control':'no-store'});res.end();return;}
-    await route(req, res);
+    await avatarMindRequest.run({local:loopbackAddress(req.socket?.remoteAddress)},()=>route(req, res));
   } catch (error) {
     sendJson(res, Number(error?.statusCode || 500), {
       error: "internal_error",
@@ -6670,6 +6675,12 @@ async function route(req, res) {
 
     if (action === "mind" && req.method === "PUT") {
       const body = await readBody(req);
+      if (avatar.mindOwner?.owner === 'hapa-second-brain' &&
+          (body.expectedRevision?.sequence !== avatar.mindOwner.revision.sequence ||
+           body.expectedRevision?.digest !== avatar.mindOwner.revision.digest)) {
+        sendJson(res, 409, {error:'canonical_memory_revision_required', current:avatar.mindOwner.revision});
+        return;
+      }
       const nextAvatar = upsertAvatarMind(avatar, body.mind || body);
       store.avatars[avatarIndex] = nextAvatar;
       await writeStore(store);
@@ -7350,11 +7361,12 @@ async function readStore({ includeProjections = false, forceProjection = false, 
   const readableStorePath = !process.env.HAPA_AVATAR_STORE && !fs.existsSync(STORE_PATH)
     ? PUBLIC_DEMO_AVATAR_STORE_PATH
     : STORE_PATH;
-  const canonicalStore = await readNormalizedJson(readableStorePath, `avatar-store:${readableStorePath}`, (store) => ({
+  const legacyStore = await readNormalizedJson(readableStorePath, `avatar-store:${readableStorePath}`, (store) => ({
     ...store,
     avatars: (store.avatars || []).map((avatar) => normalizeAvatarCard(avatar)),
     teams: normalizeAvatarTeams(store.teams, store.avatars || [])
   }), { signal });
+  const canonicalStore = await avatarMindOwner.read(legacyStore);
   throwIfSongCardPlanStopped(signal, "after-avatar-store-read");
   if (!includeProjections) return canonicalStore;
 
@@ -7414,7 +7426,7 @@ async function writeStore(store) {
       })),
     canonicalAvatars
   );
-  const canonicalStore = {
+  let canonicalStore = {
     ...store,
     avatars: canonicalAvatars,
     teams: canonicalTeams,
@@ -7422,10 +7434,15 @@ async function writeStore(store) {
   };
   delete canonicalStore.externalProjections;
   const previousStore = await readJson(STORE_PATH).catch(() => ({ avatars: [] }));
+  canonicalStore = await avatarMindOwner.write(canonicalStore, previousStore);
   await avatarOverwindOrigin.commitStoreMutation("avatar", previousStore, canonicalStore, () =>
     writeFile(STORE_PATH, `${JSON.stringify(canonicalStore, null, 2)}\n`, "utf8")
   );
   invalidateJsonCache(STORE_PATH);
+  for (const avatar of store.avatars || []) {
+    const persisted = canonicalStore.avatars.find(item => item.id === avatar.id);
+    if (persisted?.mindOwner) avatar.mindOwner = persisted.mindOwner;
+  }
   return canonicalStore;
 }
 

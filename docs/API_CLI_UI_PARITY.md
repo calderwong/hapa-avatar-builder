@@ -176,3 +176,14 @@ Hell Week Avatar foundations (2026-10-30): native searchable multi-select and pe
 
 
 Hell Week semantic v2 (2026-10-30): new native/CLI runs index original files incrementally, discover zero/many Cards with paged continuation, retain repeated-source evidence and optionally pause after discovery or an image batch. IPC adds `prepareMore`; CLI adds `prepare ID`, `--design-only`, and `--images=COUNT`; `--max-cards` is retired. Status returns bounded Card pages (24 default, 48 maximum) and 25 recent runs (50 maximum); known run IDs remain directly addressable. V1 runs stay on the legacy router. External run records share the existing registered store cap; no raw-source/media mirror, new paid HTTP route, or automatic background resume.
+
+## Optional Second Brain Mind owner
+
+See the [local owner guide](CANONICAL_MIND.md) for setup and recovery.
+
+| Surface | Operation | Evidence and limit |
+| --- | --- | --- |
+| API | `GET /api/avatars/:id/mind` returns the owner revision. A bound `PUT` must include `expectedRevision`. | [Request handler](../server/api.mjs), local owner access only |
+| CLI | Mind edits pass through the same [owner adapter](../server/avatar-mind-owner.mjs). | [Owner process test](../tests/avatar-mind-owner.test.mjs) uses an isolated database |
+| UI | Mind displays the owner revision and serializes pending saves. | [Draft](../tests/avatar-drafts.test.mjs) and [queue](../tests/avatar-save-queue.test.mjs) checks cover conflicts. Live operator acceptance remains separate. |
+| Pages | No local service or persistent Mind editing. | [Demo boundary](submission/PUBLIC_SAFE_FIXTURE_BOUNDARY.md) |

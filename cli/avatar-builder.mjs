@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import {AvatarMindOwner} from '../server/avatar-mind-owner.mjs';
 import {
   assignAssetToSlot,
   auditAvatar,
@@ -32,6 +33,7 @@ import { profileSummary } from "../src/domain/avatar-likeness-profile.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const avatarMindOwner = new AvatarMindOwner(process.env.HAPA_AVATAR_MIND_OWNER_CONFIG || path.join(ROOT, 'data/avatar-mind-owner.json'));
 const DEFAULT_STORE = path.join(ROOT, "data/avatar-store.json");
 const DEFAULT_MEDIA_DIR = path.join(ROOT, "data/media");
 const DEFAULT_SUBSCRIBER_DIR = path.join(ROOT, "data/subscribers");
@@ -1286,14 +1288,16 @@ function priorityScore(priority) {
 
 async function readStore() {
   const store = JSON.parse(await readFile(storePath, "utf8"));
-  return {
+  return avatarMindOwner.read({
     ...store,
     avatars: (store.avatars || []).map((avatar) => normalizeAvatarCard(avatar))
-  };
+  });
 }
 
 async function writeStore(store) {
-  await writeFile(storePath, `${JSON.stringify(store, null, 2)}\n`, "utf8");
+  const previous = JSON.parse(await readFile(storePath, 'utf8'));
+  const persisted = await avatarMindOwner.write(store, previous);
+  await writeFile(storePath, `${JSON.stringify(persisted, null, 2)}\n`, "utf8");
 }
 
 function replaceAvatarInStore(store, nextAvatar) {

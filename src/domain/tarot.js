@@ -612,7 +612,7 @@ function normalizeTarotAssets(source = {}, cardId = "") {
 
 function normalizeTarotAsset(asset = {}, cardId = "", role = null) {
   const mediaRole = role || asset.metadata?.tarotMediaRole || (asset.type === "video" ? "loop_video" : "primary_image");
-  return createMediaAsset({
+  const normalized = createMediaAsset({
     ...asset,
     id: asset.id || `${cardId}-${mediaRole}-${Date.now()}`,
     requirementId: "tarot_card",
@@ -630,6 +630,9 @@ function normalizeTarotAsset(asset = {}, cardId = "", role = null) {
       tarotMediaRole: mediaRole
     }
   });
+  // Normalization is a read/save path, not creation of another media occurrence.
+  if (asset.createdAt) normalized.createdAt = asset.createdAt;
+  return normalized;
 }
 
 function selectPrimaryTarotAsset(assets = [], preferredId = null) {

@@ -148,6 +148,14 @@ authorship, sponsorship, or endorsement.
 
 Hapa-authored software in this repository is available under the [MIT License](LICENSE). Third-party frameworks and referenced media retain their own rights and licenses; the software license does not grant rights to those assets.
 
+## Local ownership and save history
+
+The optional [Second Brain Mind integration](docs/CANONICAL_MIND.md) keeps
+visual Cards in Builder and routes narrative edits through the configured
+owner. Conflicting revisions hold stale drafts for review. In Tarot, adding
+a loop preserves existing media creation dates. The hosted preview uses only
+the bounded public fixtures.
+
 ## What It Builds
 
 An avatar is complete only when it satisfies the shared media contract:

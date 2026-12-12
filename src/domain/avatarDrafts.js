@@ -65,12 +65,18 @@ export function mergeAvatarDrafts(serverAvatars = [], draftStore = {}) {
   const serverIndexById = new Map(serverList.map((avatar, index) => [avatar.id, index]));
   const draftRecords = normalizeAvatarDraftStore(draftStore).records;
   const pendingRecords = [];
+  const heldRecords = [];
   const merged = [...serverList];
 
   for (const record of draftRecords) {
     const { avatar } = record;
     const serverIndex = serverIndexById.get(avatar.id);
     const serverAvatar = Number.isInteger(serverIndex) ? merged[serverIndex] : null;
+    if (serverAvatar?.mindOwner?.owner === 'hapa-second-brain' &&
+        JSON.stringify(serverAvatar.mindOwner.revision) !== JSON.stringify(avatar.mindOwner?.revision)) {
+      heldRecords.push({avatarId: avatar.id, reason: 'canonical_memory_revision_changed'});
+      continue;
+    }
     if (serverAvatar && !isDraftNewerThanServer(record, serverAvatar)) continue;
     const avatarForMerge = serverAvatar ? mergeServerAvatarWithDraft(serverAvatar, avatar, record) : avatar;
 
@@ -95,6 +101,7 @@ export function mergeAvatarDrafts(serverAvatars = [], draftStore = {}) {
   return {
     avatars: merged,
     pendingRecords,
+    heldRecords,
     recoveredCount: pendingRecords.length
   };
 }
@@ -148,6 +155,9 @@ function normalizeAvatarCardPreservingCompactMind(avatar = {}) {
 }
 
 function mergeAvatarMind(serverAvatar, draftAvatar) {
+  if (serverAvatar.mindOwner?.owner === 'hapa-second-brain') {
+    return normalizeAvatarMind(draftAvatar.mind, draftAvatar);
+  }
   const serverMind = normalizeAvatarMind(serverAvatar.mind, serverAvatar);
   const draftMind = normalizeAvatarMind(draftAvatar.mind, draftAvatar);
   const draftMindIsRicher = payloadScore(draftMind) >= payloadScore(serverMind);

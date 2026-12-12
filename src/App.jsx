@@ -1,6 +1,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AvatarWorkBoardPanel from './components/AvatarWorkBoardPanel.jsx';
 import WriterCharacterPanel from './components/WriterCharacterPanel.jsx';
+import {createAvatarSaveQueue} from './domain/avatarSaveQueue.js';
 import {
   Archive,
   BadgeCheck,
@@ -668,6 +669,14 @@ export default function App({ overcardAdapter }) {
   const [tarotDrawHostAvatarId, setTarotDrawHostAvatarId] = useState(FALLBACK_AVATARS[0]?.id || null);
   const [queueJobs, setQueueJobs] = useState(createInitialQueueJobs);
   const persistTimers = useRef(new Map());
+  const avatarSaveQueue = useRef(null);
+  const avatarPendingDrafts = useRef(new Map());
+  if (!avatarSaveQueue.current) avatarSaveQueue.current = createAvatarSaveQueue(async avatar => {
+    const res = await fetch(`${API_BASE}/api/avatars/${avatar.id}`, {method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(avatar)});
+    const saved = await res.json();
+    if (!res.ok) throw new Error(saved.message || saved.error || `Avatar save failed: ${res.status}`);
+    return saved;
+  });
   const scenePersistTimer = useRef(0);
   const tarotPersistTimer = useRef(0);
   const teamsPersistTimer = useRef(0);
@@ -1735,6 +1744,7 @@ export default function App({ overcardAdapter }) {
   }
 
   function replaceAvatar(nextAvatar, message) {
+    avatarPendingDrafts.current.set(nextAvatar.id, nextAvatar);
     upsertAvatarDraft(nextAvatar, apiState === "api" ? "pending-api-save" : "local-mode-save");
     setAvatars((current) => current.map((avatar) => (avatar.id === nextAvatar.id ? nextAvatar : avatar)));
     setSelectedAvatarId(nextAvatar.id);
@@ -1761,14 +1771,17 @@ export default function App({ overcardAdapter }) {
             queuedNext: "Clear local draft after API save.",
             blocking: false
           });
-          fetch(`${API_BASE}/api/avatars/${nextAvatar.id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(nextAvatar)
-          })
-            .then((res) => {
-              if (!res.ok) throw new Error(`Avatar save failed: ${res.status}`);
-              clearAvatarDraft(nextAvatar.id);
+          avatarSaveQueue.current(nextAvatar)
+            .then(({saved, acceptedRevisions}) => {
+              if (saved.mindOwner) {
+                setAvatars(current => current.map(avatar => avatar.id === nextAvatar.id &&
+                  acceptedRevisions.includes(JSON.stringify(avatar.mindOwner?.revision))
+                  ? {...avatar, mindOwner: saved.mindOwner, ...(avatar.updatedAt === nextAvatar.updatedAt ? {updatedAt:saved.updatedAt} : {})} : avatar));
+              }
+              if (avatarPendingDrafts.current.get(nextAvatar.id) === nextAvatar) {
+                clearAvatarDraft(nextAvatar.id);
+                avatarPendingDrafts.current.delete(nextAvatar.id);
+              }
               refreshSubscriberStatus();
               markQueueReady("avatar-save", "Avatar save queue", `${nextAvatar.primaryName || nextAvatar.id} saved to API.`);
             })
@@ -9642,6 +9655,7 @@ function AvatarMindView({ avatar, avatars, mindPack, onPatch }) {
           <p className="eyebrow">Avatar Mind And Relationships</p>
           <h2>{avatar.primaryName}</h2>
           <span>{AVATAR_MIND_VERSION}</span>
+          {avatar.mindOwner?.owner === 'hapa-second-brain' && <p>Canonical memory: Second Brain · revision {avatar.mindOwner.revision?.sequence}. Conflicting edits are held for review.</p>}
         </div>
         <div className="mind-readouts">
           <StatusChip label="FACTS" value={summary.counts.selfKnowledge} tone="cyan" />
