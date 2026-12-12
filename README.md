@@ -405,6 +405,14 @@ npm test
 npm run build
 ```
 
+## Private NPC role rehearsal
+
+Open **Mind → Rehearse NPC role** after the selected Avatar's full Card has loaded. Try the opening, press a boundary and change the circumstances. Edit individual fields, inspect a diff, select or reject an editorial role and restore an earlier draft from History. Regeneration assigns a new partner or guide seat and value balance while retaining overrides. It uses authored branches without model calls. Use one tab per role. Unsaved work is held in the open dialog. Browser history is bounded per role revision and can differ by local origin.
+
+This private tool reuses the existing Avatar Mind view and local UI session. It reads one matching fictional role from a hash-pinned `npc-roles/review.json` in the Builder application state directory, outside project and public assets. The local GET endpoint `/api/npc-roles/:id` checks a trusted session and the expected image revision. This is an editorial input only. A matching optional motion attachment is an identity cross-check. Its presence grants no likeness, performance or gameplay rights. In a local shell running an earlier API, a trusted operator can open the exact same edition through the file chooser. No upload occurs. A denied session stays closed.
+
+Nothing writes to Avatar data, Second Brain, Writer’s Room, Card custody or a game. Keep the original private input out of Git and public builds. Verify changes with `node --test tests/npc-role-editor.test.mjs`. The tests use a fictional sample. Full roster, current operator access and human acceptance require separate verification.
+
 ## Shared character layers
 
 The Builder and Avatar Mind views include **Open shared layers** for Canon, Memory,

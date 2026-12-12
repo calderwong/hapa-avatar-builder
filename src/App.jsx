@@ -2,6 +2,7 @@ import CardManaPanel, { notifyManaSaved } from "./components/CardManaPanel.jsx";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AvatarWorkBoardPanel from './components/AvatarWorkBoardPanel.jsx';
 import WriterCharacterPanel from './components/WriterCharacterPanel.jsx';
+import NpcRoleEditor from './components/NpcRoleEditor.jsx';
 import {createAvatarSaveQueue} from './domain/avatarSaveQueue.js';
 import {
   Archive,
@@ -3986,6 +3987,7 @@ export default function App({ overcardAdapter }) {
         {activeView === "mind" && selectedAvatar && mindPack && (
           <AvatarMindView
             avatar={selectedAvatar}
+            selectedId={selectedAvatarId}
             avatars={avatars}
             mindPack={mindPack}
             onPatch={handleMindPatch}
@@ -9610,7 +9612,7 @@ function compactNumber(value = 0) {
   return String(number);
 }
 
-function AvatarMindView({ avatar, avatars, mindPack, onPatch }) {
+function AvatarMindView({ avatar, selectedId, avatars, mindPack, onPatch }) {
   const mind = normalizeAvatarMind(avatar.mind, avatar);
   const summary = mindPack.summary;
   const otherAvatars = avatars.filter((item) => item.id !== avatar.id);
@@ -9666,6 +9668,9 @@ function AvatarMindView({ avatar, avatars, mindPack, onPatch }) {
       <div className="mind-command-header panel hapa-panel" data-variant="hot">
         <div>
           <p className="eyebrow">Avatar Mind And Relationships</p>
+          {!PUBLIC_BUILD_WEEK_DEMO && avatar.id === selectedId && (
+            <NpcRoleEditor avatar={avatar} selectedId={selectedId} />
+          )}
           <h2>{avatar.primaryName}</h2>
           <span>{AVATAR_MIND_VERSION}</span>
           {avatar.mindOwner?.owner === 'hapa-second-brain' && <p>Canonical memory: Second Brain · revision {avatar.mindOwner.revision?.sequence}. Conflicting edits are held for review.</p>}

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import {createCardMana, cardManaResponse} from "./card-mana-auto.mjs";
+import {npcRoleResponse, readRolePack} from "./npc-role-editor.mjs";
 import {createEchoSongHealth} from './echo-song-health.mjs';
 import {AvatarMindOwner} from './avatar-mind-owner.mjs';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -228,6 +229,7 @@ import { createEchoRenderStartCertificateBinding } from "./echo-render-start-cer
 import {
   LEGACY_GENERATED_MEDIA_ROUTE_PREFIX,
   resolveAvatarGeneratedMediaRoot,
+  resolveAvatarBuilderStateRoot,
 } from "./avatar-runtime-paths.mjs";
 import {
   inspectEchoServerBootFreshness,
@@ -1895,6 +1897,19 @@ async function route(req, res) {
       return;
     }
     const [code, result] = await cardManaResponse(cardMana, url);
+    sendJson(res, code, result);
+    return;
+  }
+
+  if (pathname.startsWith("/api/npc-roles/") && req.method === "GET") {
+    res.setHeader("Cache-Control", "private, no-store");
+    const trusted = loopbackAddress(url.hostname.replace(/^\[|\]$/g, "")) &&
+      req.headers["x-hapa-first-party-intent"] === "npc-editor" && hasTrustedLocalUiSession(req) &&
+      !process.env.HAPA_AVATAR_STORE && fs.existsSync(STORE_PATH);
+    const [code, result] = await npcRoleResponse({
+      trusted, id: pathname.slice("/api/npc-roles/".length), image: req.headers["x-hapa-role-image"],
+      load: () => readRolePack(resolveAvatarBuilderStateRoot()),
+    });
     sendJson(res, code, result);
     return;
   }
