@@ -27,6 +27,7 @@ function Art({ bridge, runId, card }) {
 
 export default function HellWeekForge() {
   const bridge = window.hapaHellWeek;
+  const [wisdomDepth,setWisdomDepth]=useState('deep');
   const [input, setInput] = useState({ name: '', text: '', filePath: '', workflow: 'semantic', leoModel: 'gpt-4o', thorModel: 'gpt-4o-mini', imageModel: 'gpt-image-2.5-sunburst-2026-09-08', quality: 'high' });
   const [avatarSelections, setAvatarSelections] = useState([]);
   const [avatarReady, setAvatarReady] = useState(true);
@@ -98,8 +99,9 @@ export default function HellWeekForge() {
           {[['leoModel', 'LEO model'], ['thorModel', 'Thor model'], ['imageModel', 'Image model']].map(([key, label]) => <label key={key}>{label}<input className="hapa-input" value={input[key]} onChange={e => setInput({ ...input, [key]: e.target.value })} /></label>)}
           <label>Image quality<select className="hapa-select" value={input.quality} onChange={e => setInput({ ...input, quality: e.target.value })}><option>low</option><option>medium</option><option>high</option></select></label>
         </details>
+        <label className="hw-image-batch">Wisdom discovery<select className="hapa-input" value={wisdomDepth} onChange={e=>setWisdomDepth(e.target.value)}><option value="deep">Deep · account for each reusable lesson</option><option value="focused">Focused · prioritize the strongest lessons</option></select></label>
         <button className="hapa-btn" data-intent="primary" disabled={!bridge || !!busy || !avatarReady || !input.text.trim() && !input.filePath} onClick={async () => {
-          const result = await act('Preparing source…', () => bridge.create({ ...input, avatarSelections })); if (result?.id) selectRun(result.id);
+          const result = await act('Preparing source…', () => bridge.create({ ...input, avatarSelections, wisdomDepth })); if (result?.id) selectRun(result.id);
         }}>Prepare run · no API spend</button>
         <p className="hw-small">Source files stay in place; private run records use the registered external store. Starting discovery sends source sections to OpenAI. Generated Cards retain source links and remain review candidates.</p>
         <details><summary>Workflow and recovery</summary><p className="hw-small">Prepare saves and checks the complete source without spending. Generate runs LEO, Thor, artwork and Card saving automatically. Cards stay review candidates in Items. Pause lets the current step finish; Resume reuses saved results. An uncertain paid request stops for review and is never automatically sent again.</p><p className="hw-small">Choose UTF-8 text, Markdown or conversation JSON files for incremental processing. Pasted text has an 8 MiB transfer limit; use a file for larger sources. PDF/Word still need exported text. Discovery can create zero or many Cards per section; image batch limits pause illustration only. Models and image quality apply to newly prepared runs.</p></details>

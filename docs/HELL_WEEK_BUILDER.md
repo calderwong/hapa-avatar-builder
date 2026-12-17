@@ -71,6 +71,14 @@ A worker has a 30-minute lease and admits a step only with room for its timeout 
 
 Registration checks the exact local Builder owner before generation and before writes. Native execution establishes an HttpOnly same-origin local session; CLI uses the existing admin-token environment variable. Before first registration, the existing Items/media stores are backed up under ignored `data/backups/hell-week/`. Stable run/Card/artwork IDs and hash checks reconcile incomplete registration. Media and Cards are written through owner APIs, never by directly editing live stores. Each new Card receives origin Hypercore custody before Items/outbox registration. Origin custody, fleet acknowledgement, mint and canon remain separate states.
 
+## Wisdom discovery: Deep or Focused
+
+New desktop and CLI preparations select **Deep** by default. Choose **Focused** (CLI: `create FILE --wisdom-depth=focused`) for a lighter pass. The selection is frozen when the source is prepared. Existing runs, reviewed imports, and explicitly guided Tarot editions retain their original contract. Programmatic callers that do not specify a depth retain the previous behavior.
+
+Deep discovery asks LEO to inventory decision-changing, source-backed lessons rather than supply only a section summary. Thor checks the raw evidence independently, and accounts for each candidate with a distinct Card, an exact duplicate Card link, or an explicit reason why the material is unsupported or not transferable. Candidate coverage requires the original evidence ID on the Card. Unresolved inventory carries to the next page even if Thor reports that it has finished. Two successive pages with no discovery or disposition progress stop for review before any artwork. A repeated example, heading, or visual treatment alone is not a lesson.
+
+Coverage receipts are stored in the existing private external run's `coverage/` directory. Status reports the candidate counts and up to eight named omissions, and registered Cards retain the applicable candidate ID and source chunk. These counts measure the proposed inventory, not independent proof that the model found every worthwhile lesson. Deep discovery can use extra text calls; use **Discover Cards** or `--design-only` to review scope before illustration.
+
 ## Bounded image requests (optional)
 
 The default is one request at a time. With discovery complete, choose 2 or 3 in the desktop run card or pass `--image-concurrency=2` or `--image-concurrency=3` to the CLI on a semantic run. Only image transport overlaps. The same worker owns the run; admission, receipt changes and the local Card registrar are serialized. No service is added and H3 animation is unaffected.

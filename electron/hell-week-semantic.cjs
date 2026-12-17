@@ -6,6 +6,7 @@ const {validateSelections,cardAvatarLineage}=require('./hell-week-avatars.cjs');
 const {describe,createSourceReader}=require('./hell-week-source.cjs');
 const grammar=require('./hell-week-json-stream.cjs');
 const contract=require('./hell-week-semantic-contract.cjs');
+const wisdom=require('./hell-week-wisdom.cjs');
 const SCHEMA='hapa.builder-hell-week.v2';
 const json=async f=>JSON.parse(await fs.readFile(f,'utf8'));
 const optional=async f=>json(f).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
@@ -30,6 +31,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
   // Validate credentials-free options first. The legacy limit is not part of this plan.
   const config={...prepare({...input,text:'Configuration validation',name:'configuration.txt',format:'text',maxCards:1}).config};delete config.maxCards;
   const selections=validateSelections(input.avatarSelections);
+  if(input.wisdomDepth!==undefined&&!['deep','focused'].includes(input.wisdomDepth))throw Error('Choose deep or focused wisdom discovery.');
   const id=`hw-${randomUUID()}`,unlock=await lock(id);
   try{
    await admission();const {treeBytes}=require('./hell-week-storage.cjs');if(await treeBytes(root)+9*1024**2>128*1024**2)throw Error('Private controls reached their shared storage ceiling. Existing runs are preserved.');
@@ -37,8 +39,8 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
    if(!sourcePath){const text=String(input.text||'');if(!text.trim())throw Error('Add a document first.');if(Buffer.byteLength(text)>8*1024**2)throw Error('For large sources choose the original file; pasted text is bounded to 8 MiB per UI transfer.');const extension=/\.json$/i.test(input.name||'')?'.json':'.txt';sourcePath=path.join(root,'sources',hash(text)+extension);try{await fs.access(sourcePath)}catch(e){if(e.code!=='ENOENT')throw e;await atomic(sourcePath,text)}}
    const source=await sourceReader.describe(sourcePath);const tarotGuide=input.tarotGuide===undefined?null:contract.validateTarotGuide(input.tarotGuide,source,selections);
    const avatars=selections.length?await avatarReferences.snapshot(selections):[];
-   const plan={schema:SCHEMA,name:String(input.name||path.basename(sourcePath)).slice(0,200),config,avatars,source,...(tarotGuide?{tarotGuide}:{}),digestAlgorithm:'sha256-chain-of-ordered-utf8-sections-v1'};
-   const run={id,schema:SCHEMA,name:plan.name,config,avatars,planHash:hash(JSON.stringify(plan)),sourceHash:null,sourceDigestAlgorithm:plan.digestAlgorithm,createdAt:new Date(now()).toISOString(),state:'importing',stage:'Preparing complete source',calls:{},attempts:0,cards:[],leo:[],totalCards:0,savedCards:0,imageCount:0,duplicateOccurrences:0,processedSections:0,sectionCount:0,importOffset:0,sourceBytes:source.size,...(tarotGuide?{targetCards:tarotGuide.totalSlots}:{}),sourceChain:hash('hapa-source-chain-v1'),jsonState:source.format==='json'?grammar.initial():null,phase:'prepare',windowStart:0,chunkCursor:0,pageCursor:0,recent:[],imageCursor:0,analysisComplete:false,lastCommittedAt:null,error:null};
+   const plan={schema:SCHEMA,name:String(input.name||path.basename(sourcePath)).slice(0,200),config,avatars,source,...(tarotGuide?{tarotGuide}:input.wisdomDepth?{wisdomDepth:input.wisdomDepth}:{}),digestAlgorithm:'sha256-chain-of-ordered-utf8-sections-v1'};
+   const run={id,schema:SCHEMA,name:plan.name,config,avatars,planHash:hash(JSON.stringify(plan)),sourceHash:null,sourceDigestAlgorithm:plan.digestAlgorithm,...(plan.wisdomDepth?{wisdomDepth:plan.wisdomDepth}:{}),createdAt:new Date(now()).toISOString(),state:'importing',stage:'Preparing complete source',calls:{},attempts:0,cards:[],leo:[],totalCards:0,savedCards:0,imageCount:0,duplicateOccurrences:0,processedSections:0,sectionCount:0,importOffset:0,sourceBytes:source.size,...(tarotGuide?{targetCards:tarotGuide.totalSlots}:{}),sourceChain:hash('hapa-source-chain-v1'),jsonState:source.format==='json'?grammar.initial():null,phase:'prepare',windowStart:0,chunkCursor:0,pageCursor:0,recent:[],imageCursor:0,analysisComplete:false,lastCommittedAt:null,error:null};
    await atomic(path.join(local(id),'source.json'),plan);await save(run);activeId=id;active=importSource(run,plan).finally(async()=>{await unlock();active=null;activeId=null});active.catch(()=>{});return{...run,workerActive:true};
   }catch(e){await unlock();throw e;}
  }
@@ -61,7 +63,11 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
     const digest=contract.conceptDigest(design.concept_key);const known=within.get(digest)||await optional(path.join(dir(run.id),'catalog',digest+'.json'));const duplicate=design.duplicate_of||known?.id||null;const id=duplicate||`${run.id}-card-${hash(`${callId}:${index}`).slice(0,20)}`;
     if(chunk.tarotSlots&&duplicate)throw Error('A Tarot slot is already present; no duplicate Card was generated.');const decision={index,id,ordinal:duplicate?null:ordinal++,duplicate,conceptDigest:digest,design,...(chunk.tarotSlots?{tarot:chunk.tarotSlots.find(goal=>goal.slot===design.concept_key)}:{})};decisions.push(decision);if(!duplicate)within.set(digest,{id});
    }
-   page={callId,chunkId:chunk.id,hasMore:validated.has_more,coverageNote:validated.coverage_note,decisions,totalAfter:ordinal,duplicatesBefore:run.duplicateOccurrences};await atomic(file,page);
+   page={callId,chunkId:chunk.id,hasMore:validated.has_more,coverageNote:validated.coverage_note,decisions,totalAfter:ordinal,duplicatesBefore:run.duplicateOccurrences,...(validated.wisdomDispositions?{wisdomDispositions:validated.wisdomDispositions.map(d=>{
+    if(d.status!=='covered')return d;
+    const decision=decisions.find(x=>x.design.wisdom_candidate_id===d.candidate_id);
+    return {...d,cardId:decision.id,duplicate:!!decision.duplicate};
+   })}:{})};await atomic(file,page);
   }
   for(const d of page.decisions){if(d.duplicate){const occurrence=path.join(dir(run.id),'occurrences',d.id,`${callId}-${d.index}.json`);await atomic(occurrence,{cardId:d.id,sourceHash:run.sourceHash,chunkId:chunk.id,spans:chunk.spans.map(({text,...span})=>span),evidenceQuotes:d.design.evidence_quotes,reason:'same-concept',callId});continue;}
    const file=path.join(dir(run.id),'cards',numbered(d.ordinal)+'.json');const old=await optional(file);
@@ -86,7 +92,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
     if(!current.text.trim()){await atomic(path.join(dir(id),'coverage',numbered(run.chunkCursor)+'.json'),{sectionId:current.id,reason:'Whitespace only; no semantic content',sourceHash:run.sourceHash});run.chunkCursor++;run.processedSections=run.chunkCursor;await save(run);continue;}
     const windowStart=Math.floor(run.chunkCursor/4)*4,windowId=`leo-${windowStart}`;let prepared=await optional(path.join(dir(id),'preparation',windowId+'.json'));
     if(!prepared){if(!await admit(`LEO · sections ${windowStart+1}–${Math.min(windowStart+4,run.sectionCount)}`,textTimeoutMs))return;const chunks=[];for(let n=windowStart;n<Math.min(windowStart+4,run.sectionCount);n++){const c=await section(run,plan,n);if(c.text.trim())chunks.push(c);}
-     const result=await paid(run,windowId,'leo',request(plan.config.leoModel,contract.leo(plan,chunks,run.continuity)));prepared=contract.validateLeo(parsed(result),chunks.map(c=>c.id));await atomic(path.join(dir(id),'preparation',windowId+'.json'),prepared);run.continuity={set_name:prepared.set_name,summary:prepared.summary.slice(0,2000),yarn:prepared.yarn?.slice(0,4000)||''};await save(run);
+     const result=await paid(run,windowId,'leo',request(plan.config.leoModel,contract.leo(plan,chunks,run.continuity)));prepared=contract.validateLeo(parsed(result),chunks.map(c=>c.id));if(wisdom.deep(plan))wisdom.validatePreparation(prepared,chunks);await atomic(path.join(dir(id),'preparation',windowId+'.json'),prepared);run.continuity={set_name:prepared.set_name,summary:prepared.summary.slice(0,2000),yarn:prepared.yarn?.slice(0,4000)||''};await save(run);
     }
     let chunk=current;
     if(current.tarotSlots&&run.pageCursor){
@@ -98,14 +104,46 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
      chunk={...current,tarotSlots:current.tarotSlots.filter(goal=>!acceptedSlots.has(goal.slot))};
      if(!chunk.tarotSlots.length)throw Error('Tarot continuation has no unfilled slots.');
     }
+    if(wisdom.deep(plan)){
+     const inventory=prepared.preparation.find(p=>p.chunk_id===chunk.id)?.wisdom_candidates;
+     if(!Array.isArray(inventory))throw Error('Deep wisdom inventory missing; no further discovery dispatched.');
+     const resolved=[];
+     for(let i=0;i<run.pageCursor;i++){
+      const prior=await json(path.join(dir(id),'pages',`thor-${run.chunkCursor}-${i}.json`));
+      resolved.push(...(prior.wisdomDispositions||[]));
+     }
+     const decisions=new Map(resolved.map(d=>[d.candidate_id,d]));
+     if(decisions.size!==resolved.length||resolved.some(d=>!inventory.some(c=>c.id===d.candidate_id)))throw Error('Saved wisdom dispositions do not match the source section inventory.');
+     chunk={...chunk,wisdomInventory:inventory,wisdomCandidates:inventory.filter(c=>!decisions.has(c.id)),wisdomResolved:inventory.filter(c=>decisions.has(c.id)).map(c=>({...c,status:decisions.get(c.id).status})),wisdomPriorDispositions:resolved};
+    }
     if(!await admit(`Thor · section ${run.chunkCursor+1}/${run.sectionCount} · discovery page ${run.pageCursor+1}`,textTimeoutMs))return;
     if((run.stalledPages||0)>=2)throw Error('Thor continued twice without discovering a new concept. Saved pages need review before further paid discovery.');
     const callId=`thor-${run.chunkCursor}-${run.pageCursor}`;let accepted=await optional(path.join(dir(id),'pages',callId+'.json'));
     if(!accepted){const existing=await catalog(run,chunk);const result=await paid(run,callId,'thor',request(plan.config.thorModel,contract.thor(plan,chunk,prepared,existing,run.pageCursor,run.recent)));accepted=await acceptPage(run,plan,chunk,callId,parsed(result),existing);}
     else accepted=await acceptPage(run,plan,chunk,callId,null,[]);
-    const newCount=accepted.decisions.filter(d=>!d.duplicate).length;run.stalledPages=accepted.hasMore&&!newCount?(run.stalledPages||0)+1:0;
-    if(accepted.hasMore)run.pageCursor++;else{run.chunkCursor++;run.processedSections=run.chunkCursor;run.pageCursor=0;run.recent=[];}
+    const newCount=accepted.decisions.filter(d=>!d.duplicate).length+(accepted.wisdomDispositions?.length||0);run.stalledPages=accepted.hasMore&&!newCount?(run.stalledPages||0)+1:0;
+    if(accepted.hasMore)run.pageCursor++;else{
+     if(wisdom.deep(plan)){
+      const dispositions=[...chunk.wisdomPriorDispositions,...accepted.wisdomDispositions];
+      if(new Set(dispositions.map(d=>d.candidate_id)).size!==chunk.wisdomInventory.length)throw Error('Unsettled wisdom candidates remain; no artwork will be dispatched.');
+      await atomic(path.join(dir(id),'coverage',numbered(run.chunkCursor)+'.json'),{sectionId:chunk.id,sourceHash:run.sourceHash,policy:'deep',inventory:chunk.wisdomInventory,dispositions});
+     }
+     run.chunkCursor++;run.processedSections=run.chunkCursor;run.pageCursor=0;run.recent=[];}
     run.lastCommittedAt=new Date(now()).toISOString();await save(run);
+   }
+   if(wisdom.deep(plan)){
+    const summary={candidates:0,covered:0,omitted:0},omissions=[];
+    for(let n=0;n<run.sectionCount;n++){
+     const page=await json(path.join(dir(id),'coverage',numbered(n)+'.json'));
+     for(const d of page.dispositions||[]){
+      summary.candidates++;summary[d.status]++;
+      if(d.status==='omitted'&&omissions.length<8){
+       const candidate=page.inventory.find(c=>c.id===d.candidate_id);
+       omissions.push({section:page.sectionId,id:d.candidate_id,lesson:candidate.lesson,reason:d.reason,explanation:d.explanation});
+      }
+     }
+    }
+    run.wisdomCoverage={...summary,omissionsPreview:omissions};
    }
    if(plan.tarotGuide&&run.totalCards!==plan.tarotGuide.totalSlots)throw Error('Tarot discovery count does not match frozen guide; no artwork was started.');run.analysisComplete=true;run.phase='artwork';run.stage=`Discovery complete · ${run.totalCards} Cards designed`;await save(run);
   }

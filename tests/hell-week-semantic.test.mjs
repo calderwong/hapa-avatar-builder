@@ -22,7 +22,7 @@ async function fixture(t,extra={}){
   return new Response(JSON.stringify({id:'response-'+calls.length,status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(value)}]}]}));
  }};
  const engine=createHellWeekGeneration(options);
- async function prepare(){const r=await engine.create({filePath:input,name:'notes.md',maxCards:1});await engine._active();return engine.status({id:r.id});}
+ async function prepare(){const r=await engine.create({filePath:input,name:'notes.md',maxCards:1,...(extra.prepareOptions||{})});await engine._active();return engine.status({id:r.id});}
  return{root,input,mediaStore,calls,registered,options,engine,prepare,setOnline:v=>{online=v},setHook:v=>{hook=v}};
 }
 async function execute(engine,id,options={}){await engine.start({id,...options});await engine._active();return engine.status({id});}
@@ -243,4 +243,73 @@ test('429 drains admitted requests and does not retry or open a new cohort',asyn
  const p=await f.prepare();const r=await execute(f.engine,p.id,{mode:'all',imageConcurrency:2});
  assert.equal(r.state,'blocked');assert.match(r.error,/rate limit/);assert.equal(r.savedCards,1);
  assert.equal(f.calls.filter(c=>c.url.includes('/images/')).length,2);
+});
+
+const lessonTexts=[
+ 'Protect the capital if the commander moves away.',
+ 'A formation order shares movement and effects.',
+ 'All sides commit before the tick resolves.',
+ 'Allocate a card once, or use its distinct ability.',
+ 'Moving the frontier changes which cards arrive.',
+ 'Supply pays for distance; speed determines pace.',
+ 'Facing changes the value of a position.',
+];
+function modelReply(name,value){
+ return new Response(JSON.stringify({id:name,status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(value)}]}]}));
+}
+function deepFixture(t,reply,extra={}){
+ return fixture(t,{text:lessonTexts.join('\n'),prepareOptions:{wisdomDepth:'deep'},hook:({body,url})=>{
+  assert.ok(url.endsWith('/responses'),'Tests must never call image transport');
+  const i=JSON.parse(body.input);
+  if(i.chunks){
+   assert.match(body.instructions,/Inspect the whole source/);
+   return modelReply('leo-inventory',{set_name:'Seven useful distinctions',summary:'Seven independent decisions',yarn:'Different triggers, different actions.',preparation:Object.fromEntries(i.chunks.map(c=>[c.chunk_id,{
+    focus:'Distinct decision rules',why_it_matters:'Each rule changes play.',continuity:'Same board, different triggers.',sections:[],
+    wisdom_candidates:c.source_excerpts.map(e=>({lesson:e.text,decision_it_changes:'Pick the correct action when this condition arises.',evidence_excerpt_id:e.id})),
+   }]))});
+  }
+  assert.match(body.instructions,/Check PRIMARY SOURCE independently/);
+  return modelReply('thor-'+i.page,reply(i));
+ },...extra});
+}
+function forgeCandidate(c,extra={}){
+ return design(c.lesson,{evidence_quote_ids:[c.evidence_excerpt_id],wisdom_candidate_id:c.id,...extra});
+}
+test('deep wisdom: a false completion flag cannot drop the other six rules',async t=>{
+ const f=await deepFixture(t,i=>{
+  assert.equal(i.wisdom_candidates_remaining.length,i.page===0?7:6);
+  assert.equal(i.wisdom_candidates_resolved.length,i.page===0?0:1);
+  return {cards:i.wisdom_candidates_remaining.slice(0,i.page===0?1:6).map(x=>forgeCandidate(x)),has_more:false,coverage_note:'Reviewed the available source.',wisdom_omissions:[]};
+ });
+ const p=await f.prepare(),r=await execute(f.engine,p.id,{mode:'design'});
+ assert.equal(r.wisdomDepth,'deep');assert.equal(r.state,'designed');assert.equal(r.totalCards,7);
+ assert.deepEqual(r.wisdomCoverage,{candidates:7,covered:7,omitted:0,omissionsPreview:[]});
+ assert.equal(f.calls.length,3);assert.equal(f.registered.size,0);
+ const coverage=JSON.parse(await fs.readFile(path.join(f.mediaStore.root,'runs-v2',p.id,'coverage','000000000000.json')));
+ assert.equal(coverage.dispositions.length,7);assert.equal(new Set(coverage.dispositions.map(x=>x.cardId)).size,7);
+ assert.equal((await execute(createHellWeekGeneration(f.options),p.id,{mode:'design'})).totalCards,7);assert.equal(f.calls.length,3);
+});
+test('deep wisdom: named exclusions remain auditable without padding the deck',async t=>{
+ const f=await deepFixture(t,i=>{
+  const [omit,...rest]=i.wisdom_candidates_remaining;
+  return {cards:rest.map(x=>forgeCandidate(x)),has_more:false,coverage_note:'One item is not a lesson in this context.',wisdom_omissions:[{candidate_id:omit.id,reason:'not-transferable',explanation:'This is a one-off statement with no action or test in this fixture.'}]};
+ });
+ const p=await f.prepare(),r=await execute(f.engine,p.id,{mode:'design'});
+ assert.equal(r.totalCards,6);assert.equal(r.wisdomCoverage.covered,6);assert.equal(r.wisdomCoverage.omitted,1);assert.equal(r.wisdomCoverage.omissionsPreview.length,1);
+ const coverage=JSON.parse(await fs.readFile(path.join(f.mediaStore.root,'runs-v2',p.id,'coverage','000000000000.json')));
+ assert.match(coverage.dispositions.find(x=>x.status==='omitted').explanation,/one-off statement/);
+});
+test('deep wisdom: a card cannot claim a candidate with another passage’s evidence',async t=>{
+ const f=await deepFixture(t,i=>{
+  const [first,second]=i.wisdom_candidates_remaining;
+  return {cards:[forgeCandidate(first,{evidence_quote_ids:[second.evidence_excerpt_id]})],has_more:false,coverage_note:'The quote does not support this candidate.',wisdom_omissions:[]};
+ });
+ const p=await f.prepare(),r=await execute(f.engine,p.id,{mode:'design'});
+ assert.equal(r.state,'blocked');assert.match(r.error,/exact candidate evidence/);assert.equal(r.totalCards,0);
+ assert.equal(f.calls.length,2);
+});
+test('deep wisdom: emptiness cannot silently complete and repeated zero progress halts',async t=>{
+ const f=await deepFixture(t,()=>({cards:[],has_more:false,coverage_note:'No cards this page.',wisdom_omissions:[]}));
+ const p=await f.prepare(),r=await execute(f.engine,p.id,{mode:'design'});
+ assert.equal(r.state,'blocked');assert.equal(r.analysisComplete,false);assert.match(r.error,/continued twice/);assert.equal(f.calls.length,3);
 });
