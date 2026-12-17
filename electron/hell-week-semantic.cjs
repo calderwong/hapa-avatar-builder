@@ -24,12 +24,18 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
  async function journal(id,event){await atomic(path.join(dir(id),'events',`${Date.now()}-${randomUUID()}.json`),{at:new Date(now()).toISOString(),...event});}
  async function read(id){const run=await json(path.join(local(id),'run.json')),plan=await json(path.join(local(id),'source.json'));if(run.schema!==SCHEMA||hash(JSON.stringify(plan))!==run.planHash||hash(JSON.stringify(plan.avatars||[]))!==hash(JSON.stringify(run.avatars||[])))throw Error('Run source/configuration/Avatar digest changed. Quarantined.');return{run,plan};}
  const paid=require('./hell-week-transport.cjs').createHellWeekTransport({root,dir,atomic,save,journal,credentialStore,fetchImpl,mediaStore,avatarReferences,now,textTimeoutMs,imageTimeoutMs,admitRecords:admission,persistReceipts:true});
- function request(model,spec){return{model,store:false,instructions:spec.instructions,input:spec.input,max_output_tokens:16000,text:{format:{type:'json_schema',name:'hapa_semantic_stage',strict:true,schema:spec.schema}}};}
+ function request(model,spec,effort){return{model,store:false,instructions:spec.instructions,input:spec.input,max_output_tokens:effort?24000:16000,...(effort?{reasoning:{effort}}:{}),text:{format:{type:'json_schema',name:'hapa_semantic_stage',strict:true,schema:spec.schema}}};}
  function parsed(result){if(result.body?.status!=='completed')throw Error('Incomplete agent output retained for review.');const content=(result.body.output||[]).flatMap(o=>o.content||[]);if(content.some(c=>c.type==='refusal'))throw Error('Agent declined this section. Saved response retained.');try{return JSON.parse(content.filter(c=>c.type==='output_text').map(c=>c.text).join(''))}catch{throw Error('Invalid structured response retained for review.')}}
  async function importDesigns(raw){const {validate,prepareReviewed}=require('./hell-week-reviewed-designs.cjs');const spec=validate(raw);if(active)throw Error('A Hell Week run is active.');const unlock=await lock(spec.id);try{return await prepareReviewed(raw,{atomic,root,local,dir,save,read,admission,now});}finally{await unlock();}}
  async function create(input){
   // Validate credentials-free options first. The legacy limit is not part of this plan.
   const config={...prepare({...input,text:'Configuration validation',name:'configuration.txt',format:'text',maxCards:1}).config};delete config.maxCards;
+  for(const role of ['leo','thor']){
+   const effort=input[role+'ReasoningEffort'];
+   if(effort===undefined)continue;
+   if(config[role+'Model']!=='gpt-6.3-astra'||!['low','medium','high','xhigh','max'].includes(effort))throw Error('Explicit reasoning effort is only enabled for GPT-6.3 Astra.');
+   config[role+'ReasoningEffort']=effort;
+  }
   const selections=validateSelections(input.avatarSelections);
   if(input.wisdomDepth!==undefined&&!['deep','focused'].includes(input.wisdomDepth))throw Error('Choose deep or focused wisdom discovery.');
   const id=`hw-${randomUUID()}`,unlock=await lock(id);
@@ -98,7 +104,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
     if(!current.text.trim()){await atomic(path.join(dir(id),'coverage',numbered(run.chunkCursor)+'.json'),{sectionId:current.id,reason:'Whitespace only; no semantic content',sourceHash:run.sourceHash});run.chunkCursor++;run.processedSections=run.chunkCursor;await save(run);continue;}
     const windowStart=Math.floor(run.chunkCursor/4)*4,windowId=`leo-${windowStart}`;let prepared=await optional(path.join(dir(id),'preparation',windowId+'.json'));
     if(!prepared){if(!await admit(`LEO · sections ${windowStart+1}–${Math.min(windowStart+4,run.sectionCount)}`,textTimeoutMs))return;const chunks=[];for(let n=windowStart;n<Math.min(windowStart+4,run.sectionCount);n++){const c=await section(run,plan,n);if(c.text.trim()){if(plan.wisdomGuide)wisdom.reviewedCandidates(plan.wisdomGuide,c);chunks.push(c);}}
-     const result=await paid(run,windowId,'leo',request(plan.config.leoModel,contract.leo(plan,chunks,run.continuity)));prepared=contract.validateLeo(parsed(result),chunks.map(c=>c.id));if(wisdom.deep(plan))wisdom.validatePreparation(prepared,chunks);await atomic(path.join(dir(id),'preparation',windowId+'.json'),prepared);run.continuity={set_name:prepared.set_name,summary:prepared.summary.slice(0,2000),yarn:prepared.yarn?.slice(0,4000)||''};await save(run);
+     const result=await paid(run,windowId,'leo',request(plan.config.leoModel,contract.leo(plan,chunks,run.continuity),plan.config.leoReasoningEffort));prepared=contract.validateLeo(parsed(result),chunks.map(c=>c.id));if(wisdom.deep(plan))wisdom.validatePreparation(prepared,chunks);await atomic(path.join(dir(id),'preparation',windowId+'.json'),prepared);run.continuity={set_name:prepared.set_name,summary:prepared.summary.slice(0,2000),yarn:prepared.yarn?.slice(0,4000)||''};await save(run);
     }
     let chunk=current;
     if(current.tarotSlots&&run.pageCursor){
@@ -125,7 +131,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
     if(!await admit(`Thor · section ${run.chunkCursor+1}/${run.sectionCount} · discovery page ${run.pageCursor+1}`,textTimeoutMs))return;
     if((run.stalledPages||0)>=2)throw Error('Thor continued twice without discovering a new concept. Saved pages need review before further paid discovery.');
     const callId=`thor-${run.chunkCursor}-${run.pageCursor}`;let accepted=await optional(path.join(dir(id),'pages',callId+'.json'));
-    if(!accepted){const existing=await catalog(run,chunk);const result=await paid(run,callId,'thor',request(plan.config.thorModel,contract.thor(plan,chunk,prepared,existing,run.pageCursor,run.recent)));accepted=await acceptPage(run,plan,chunk,callId,parsed(result),existing);}
+    if(!accepted){const existing=await catalog(run,chunk);const result=await paid(run,callId,'thor',request(plan.config.thorModel,contract.thor(plan,chunk,prepared,existing,run.pageCursor,run.recent),plan.config.thorReasoningEffort));accepted=await acceptPage(run,plan,chunk,callId,parsed(result),existing);}
     else accepted=await acceptPage(run,plan,chunk,callId,null,[]);
     const newCount=accepted.decisions.filter(d=>!d.duplicate).length+(accepted.wisdomDispositions?.length||0);run.stalledPages=accepted.hasMore&&!newCount?(run.stalledPages||0)+1:0;
     if(accepted.hasMore)run.pageCursor++;else{
