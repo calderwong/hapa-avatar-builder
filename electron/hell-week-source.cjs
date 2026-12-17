@@ -26,6 +26,12 @@ function createSourceReader({ timeoutMs = 15000 } = {}) {
   if(JSON.stringify(fingerprint(await fs.stat(source.path)))!==JSON.stringify(fingerprint(stat)))throw Error('Source changed during reading.');
   return buffer;
  }); }
+ async function exact(source, start, length) {
+  if (!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(length)||length<1||length>WINDOW||start+length>source.size) throw Error('Invalid exact source section bounds.');
+  const bytes=await read(source,start,length), text=bytes.toString('utf8');
+  if(!Buffer.from(text).equals(bytes)||!text.trim()) throw Error('Each Tarot chapter must contain nonempty, complete UTF-8 text.');
+  return {start,end:start+length,bytes:length,sha256:hash(bytes),text};
+ }
  async function next(source, start) {
   const raw=await read(source,start,Math.min(WINDOW,source.size-start));let end=raw.length;
   if(start+end<source.size){const boundary=raw.lastIndexOf(Buffer.from('\n\n'));if(boundary>WINDOW/3)end=boundary+2;}
@@ -35,6 +41,6 @@ function createSourceReader({ timeoutMs = 15000 } = {}) {
   return {start,end:start+end,bytes:end,sha256:hash(raw.subarray(0,end)),text};
  }
  async function chunk(source, meta) { const bytes=await read(source,meta.start,meta.bytes);if(hash(bytes)!==meta.sha256)throw Error('Source section digest changed. No request sent for this section.');return {id:meta.id,text:bytes.toString('utf8'),spans:[{sourceId:'document',parentId:null,role:source.format==='json'?'conversation-json':'document',start:meta.start,end:meta.end,offsetUnit:'utf8-byte',jsonPath:meta.jsonPath||null,text:bytes.toString('utf8')}]}; }
- return {next,chunk,describe:file=>guarded(()=>describe(file))};
+ return {next,exact,chunk,describe:file=>guarded(()=>describe(file))};
 }
 module.exports={describe,createSourceReader,WINDOW};

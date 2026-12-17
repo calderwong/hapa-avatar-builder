@@ -70,7 +70,14 @@ function createHellWeekRegistrar({ repositoryRoot, apiBase, fetchImpl = globalTh
     for (const name of ['item-manager-store.json', 'media-library.json']) {
       if (!await fs.stat(path.join(backup, name)).catch(() => null)) needed += (await fs.stat(path.join(root, 'data', name)).catch(() => ({ size: 2 }))).size;
     }
-    if (await treeBytes(path.join(root, 'data/backups/hell-week')) + needed * 2 > 384 * 1024 ** 2) throw Error('Recovery backups reached the shared 384 MiB ceiling.');
+    const requestedCap = Number(process.env.HAPA_HELL_WEEK_BACKUP_CAP_MIB);
+    const backupCapMiB = process.env.HAPA_HELL_WEEK_BACKUP_CAP_RUN === run.id &&
+      Number.isInteger(requestedCap) && requestedCap >= 384 && requestedCap <= 8192 ? requestedCap : 2048;
+    if (await treeBytes(path.join(root, 'data/backups/hell-week')) + needed * 2 > backupCapMiB * 1024 ** 2) throw Error(`Recovery backups reached the shared ${backupCapMiB} MiB ceiling.`);
+    if (needed > 0) {
+      const disk = await fs.statfs(root);
+      if (disk.bavail * disk.bsize < needed * 2 + 10 * 1024 ** 3) throw Error('Recovery backup would leave less than 10 GiB free on the Builder volume.');
+    }
     await fs.mkdir(backup, { recursive: true });
     for (const name of ['item-manager-store.json', 'media-library.json']) {
       const target = path.join(backup, name);
@@ -122,7 +129,7 @@ function createHellWeekRegistrar({ repositoryRoot, apiBase, fetchImpl = globalTh
       preview.recipe = { sourceSha256: card.image.sha256, sha256: hash(pixels), bytes: pixels.length, height: 512, recipe: 'electron-nativeimage-jpeg78-v1' };
     }
     const avatarLineage = expectedAvatarLineage;
-    const lineage = { ...(card.reviewedDesign ? { reviewedDesign: card.reviewedDesign, flavorText: card.design.flavor_text, parameters: card.design.parameters } : {}), sourceDigestAlgorithm: run.sourceDigestAlgorithm || 'sha256-utf8-v1', ...(run.schema === 'hapa.builder-hell-week.v2' ? { discovery: { conceptKey: card.design.concept_key, originCallId: card.originCallId, relatedSourceCount: card.relatedSourceCount || 0, occurrenceIndexUri: `hapa-builder-hell-week://${run.id}/occurrences/${card.id}` } } : {}), avatarLineage, schema: run.schema, runId: run.id, chunkId: chunk.id, sourceHash: run.sourceHash,
+    const lineage = { ...(card.tarot ? { tarot: card.tarot, ...(card.tarotEvidenceReview ? { tarotEvidenceReview: card.tarotEvidenceReview } : {}) } : {}), ...(card.reviewedDesign ? { reviewedDesign: card.reviewedDesign, flavorText: card.design.flavor_text, parameters: card.design.parameters } : {}), sourceDigestAlgorithm: run.sourceDigestAlgorithm || 'sha256-utf8-v1', ...(run.schema === 'hapa.builder-hell-week.v2' ? { discovery: { conceptKey: card.design.concept_key, originCallId: card.originCallId, relatedSourceCount: card.relatedSourceCount || 0, occurrenceIndexUri: `hapa-builder-hell-week://${run.id}/occurrences/${card.id}` } } : {}), avatarLineage, schema: run.schema, runId: run.id, chunkId: chunk.id, sourceHash: run.sourceHash,
       spans: chunk.spans.map(({ text, ...span }) => span), imageSha256: card.image.sha256,
       models: run.config, reviewStatus: 'candidate-pending-human-review', sourceOwner: 'operator supplied',
       adaptedFrom: 'hapa-dev-proto:LEO/Thor', imagePrompt: card.imagePrompt,

@@ -29,42 +29,44 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
  async function create(input){
   // Validate credentials-free options first. The legacy limit is not part of this plan.
   const config={...prepare({...input,text:'Configuration validation',name:'configuration.txt',format:'text',maxCards:1}).config};delete config.maxCards;
-  const selections=validateSelections(input.avatarSelections);const avatars=selections.length?await avatarReferences.snapshot(selections):[];
+  const selections=validateSelections(input.avatarSelections);
   const id=`hw-${randomUUID()}`,unlock=await lock(id);
   try{
    await admission();const {treeBytes}=require('./hell-week-storage.cjs');if(await treeBytes(root)+9*1024**2>128*1024**2)throw Error('Private controls reached their shared storage ceiling. Existing runs are preserved.');
    let sourcePath=input.filePath;
    if(!sourcePath){const text=String(input.text||'');if(!text.trim())throw Error('Add a document first.');if(Buffer.byteLength(text)>8*1024**2)throw Error('For large sources choose the original file; pasted text is bounded to 8 MiB per UI transfer.');const extension=/\.json$/i.test(input.name||'')?'.json':'.txt';sourcePath=path.join(root,'sources',hash(text)+extension);try{await fs.access(sourcePath)}catch(e){if(e.code!=='ENOENT')throw e;await atomic(sourcePath,text)}}
-   const source=await sourceReader.describe(sourcePath);const plan={schema:SCHEMA,name:String(input.name||path.basename(sourcePath)).slice(0,200),config,avatars,source,digestAlgorithm:'sha256-chain-of-ordered-utf8-sections-v1'};
-   const run={id,schema:SCHEMA,name:plan.name,config,avatars,planHash:hash(JSON.stringify(plan)),sourceHash:null,sourceDigestAlgorithm:plan.digestAlgorithm,createdAt:new Date(now()).toISOString(),state:'importing',stage:'Preparing complete source',calls:{},attempts:0,cards:[],leo:[],totalCards:0,savedCards:0,imageCount:0,duplicateOccurrences:0,processedSections:0,sectionCount:0,importOffset:0,sourceBytes:source.size,sourceChain:hash('hapa-source-chain-v1'),jsonState:source.format==='json'?grammar.initial():null,phase:'prepare',windowStart:0,chunkCursor:0,pageCursor:0,recent:[],imageCursor:0,analysisComplete:false,lastCommittedAt:null,error:null};
+   const source=await sourceReader.describe(sourcePath);const tarotGuide=input.tarotGuide===undefined?null:contract.validateTarotGuide(input.tarotGuide,source,selections);
+   const avatars=selections.length?await avatarReferences.snapshot(selections):[];
+   const plan={schema:SCHEMA,name:String(input.name||path.basename(sourcePath)).slice(0,200),config,avatars,source,...(tarotGuide?{tarotGuide}:{}),digestAlgorithm:'sha256-chain-of-ordered-utf8-sections-v1'};
+   const run={id,schema:SCHEMA,name:plan.name,config,avatars,planHash:hash(JSON.stringify(plan)),sourceHash:null,sourceDigestAlgorithm:plan.digestAlgorithm,createdAt:new Date(now()).toISOString(),state:'importing',stage:'Preparing complete source',calls:{},attempts:0,cards:[],leo:[],totalCards:0,savedCards:0,imageCount:0,duplicateOccurrences:0,processedSections:0,sectionCount:0,importOffset:0,sourceBytes:source.size,...(tarotGuide?{targetCards:tarotGuide.totalSlots}:{}),sourceChain:hash('hapa-source-chain-v1'),jsonState:source.format==='json'?grammar.initial():null,phase:'prepare',windowStart:0,chunkCursor:0,pageCursor:0,recent:[],imageCursor:0,analysisComplete:false,lastCommittedAt:null,error:null};
    await atomic(path.join(local(id),'source.json'),plan);await save(run);activeId=id;active=importSource(run,plan).finally(async()=>{await unlock();active=null;activeId=null});active.catch(()=>{});return{...run,workerActive:true};
   }catch(e){await unlock();throw e;}
  }
  async function importSource(run,plan){const deadline=now()+importLeaseMs;let units=0;run.state='importing';run.error=null;await save(run);
   try{while(run.importOffset<plan.source.size){const control=await optional(path.join(local(run.id),'control.json'));if(control?.pauseRequested||now()>=deadline&&units){run.state='preparation-paused';run.stage='Source preparation checkpoint saved';await save(run);return;}
-   if(units%64===0)await admission();const part=await sourceReader.next(plan.source,run.importOffset);const nextJson=run.jsonState?structuredClone(run.jsonState):null;const jsonPath=nextJson?grammar.location(nextJson):null;if(nextJson)grammar.feed(nextJson,part.text,part.end===plan.source.size);
+   if(units%64===0)await admission();const chapter=plan.tarotGuide?.chapters[run.sectionCount];if(plan.tarotGuide&&chapter?.start!==run.importOffset)throw Error('Tarot chapter boundary does not match saved import cursor.');const part=chapter?await sourceReader.exact(plan.source,chapter.start,chapter.bytes):await sourceReader.next(plan.source,run.importOffset);const nextJson=run.jsonState?structuredClone(run.jsonState):null;const jsonPath=nextJson?grammar.location(nextJson):null;if(nextJson)grammar.feed(nextJson,part.text,part.end===plan.source.size);
    const meta={id:`section-${run.sectionCount+1}`,start:part.start,end:part.end,bytes:part.bytes,sha256:part.sha256,jsonPath};await atomic(path.join(dir(run.id),'sections',numbered(run.sectionCount)+'.json'),meta);
    run.jsonState=nextJson;run.importOffset=part.end;run.sectionCount++;run.sourceChain=hash(run.sourceChain+part.sha256);run.lastCommittedAt=new Date(now()).toISOString();units++;await save(run);
   }
-  run.sourceHash=run.sourceChain;run.phase='analysis';run.state='prepared';run.stage='Source ready · Card count will be discovered';delete run.jsonState;await save(run);await journal(run.id,{event:'source-prepared',bytes:run.sourceBytes,sections:run.sectionCount,sourceHash:run.sourceHash});
+  run.sourceHash=run.sourceChain;run.phase='analysis';run.state='prepared';run.stage=plan.tarotGuide?`Source ready · ${plan.tarotGuide.totalSlots} planned Tarot slots`:'Source ready · Card count will be discovered';delete run.jsonState;await save(run);await journal(run.id,{event:'source-prepared',bytes:run.sourceBytes,sections:run.sectionCount,sourceHash:run.sourceHash});
   }catch(e){run.state='blocked';run.error=safeError(e);await save(run);throw e}
  }
  async function prepareMore({id}){if(active)throw Error('Preparation is already active.');const unlock=await lock(id);try{const{run,plan}=await read(id);if(run.phase!=='prepare'){await unlock();return status({id});}await admission();await atomic(path.join(local(id),'control.json'),{pauseRequested:false});activeId=id;active=importSource(run,plan).finally(async()=>{await unlock();active=null;activeId=null});active.catch(()=>{});return{...run,workerActive:true};}catch(e){await unlock();throw e;}}
- async function section(run,plan,n){return sourceReader.chunk(plan.source,await json(path.join(dir(run.id),'sections',numbered(n)+'.json')));}
- async function catalog(run,chunk){const terms=new Set(chunk.text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);const best=[];let count=0;const folder=path.join(dir(run.id),'catalog');await fs.mkdir(folder,{recursive:true});for await(const entry of await fs.opendir(folder)){if(!entry.isFile()||!entry.name.endsWith('.json'))continue;const card=await json(path.join(folder,entry.name));const tokens=new Set(`${card.title} ${card.summary} ${card.concept_key}`.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);const score=[...tokens].filter(t=>terms.has(t)).length;best.push({...card,score});best.sort((a,b)=>b.score-a.score);best.length=Math.min(best.length,16);if(++count%100===0)await new Promise(r=>setImmediate(r));}return best.map(({score,...card})=>card);}
+ async function section(run,plan,n){const chunk=await sourceReader.chunk(plan.source,await json(path.join(dir(run.id),'sections',numbered(n)+'.json')));return plan.tarotGuide?{...chunk,tarotSlots:plan.tarotGuide.chapters[n].slots}:chunk;}
+ async function catalog(run,chunk){const terms=new Set(chunk.text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);const best=[];let count=0;const folder=path.join(dir(run.id),'catalog');await fs.mkdir(folder,{recursive:true});for await(const entry of await fs.opendir(folder)){if(!entry.isFile()||!/^[a-f0-9]{64}\.json$/.test(entry.name))continue;const card=await json(path.join(folder,entry.name));const tokens=new Set(`${card.title} ${card.summary} ${card.concept_key}`.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)||[]);const score=[...tokens].filter(t=>terms.has(t)).length;best.push({...card,score});best.sort((a,b)=>b.score-a.score);best.length=Math.min(best.length,16);if(++count%100===0)await new Promise(r=>setImmediate(r));}return best.map(({score,...card})=>card);}
  async function acceptPage(run,plan,chunk,callId,value,existing){
   const file=path.join(dir(run.id),'pages',callId+'.json');let page=await optional(file);
   if(!page){const validated=contract.validatePage(value,plan,chunk,[...existing,...run.recent]);let ordinal=run.totalCards;const decisions=[],within=new Map();
    for(const[index,design]of validated.cards.entries()){
     const digest=contract.conceptDigest(design.concept_key);const known=within.get(digest)||await optional(path.join(dir(run.id),'catalog',digest+'.json'));const duplicate=design.duplicate_of||known?.id||null;const id=duplicate||`${run.id}-card-${hash(`${callId}:${index}`).slice(0,20)}`;
-    const decision={index,id,ordinal:duplicate?null:ordinal++,duplicate,conceptDigest:digest,design};decisions.push(decision);if(!duplicate)within.set(digest,{id});
+    if(chunk.tarotSlots&&duplicate)throw Error('A Tarot slot is already present; no duplicate Card was generated.');const decision={index,id,ordinal:duplicate?null:ordinal++,duplicate,conceptDigest:digest,design,...(chunk.tarotSlots?{tarot:chunk.tarotSlots.find(goal=>goal.slot===design.concept_key)}:{})};decisions.push(decision);if(!duplicate)within.set(digest,{id});
    }
    page={callId,chunkId:chunk.id,hasMore:validated.has_more,coverageNote:validated.coverage_note,decisions,totalAfter:ordinal,duplicatesBefore:run.duplicateOccurrences};await atomic(file,page);
   }
   for(const d of page.decisions){if(d.duplicate){const occurrence=path.join(dir(run.id),'occurrences',d.id,`${callId}-${d.index}.json`);await atomic(occurrence,{cardId:d.id,sourceHash:run.sourceHash,chunkId:chunk.id,spans:chunk.spans.map(({text,...span})=>span),evidenceQuotes:d.design.evidence_quotes,reason:'same-concept',callId});continue;}
    const file=path.join(dir(run.id),'cards',numbered(d.ordinal)+'.json');const old=await optional(file);
    if(old&&old.id!==d.id)throw Error('Card ordinal conflict; accepted page retained for review.');
-   if(!old)await atomic(file,{id:d.id,ordinal:d.ordinal,chunkId:chunk.id,sectionIndex:run.chunkCursor,sourceSpans:chunk.spans.map(({text,...span})=>span),design:d.design,avatarLineage:cardAvatarLineage(plan.avatars,d.design.avatar_uses),state:'designed',originCallId:callId});
+   if(!old)await atomic(file,{id:d.id,ordinal:d.ordinal,chunkId:chunk.id,sectionIndex:run.chunkCursor,sourceSpans:chunk.spans.map(({text,...span})=>span),design:d.design,...(d.tarot?{tarot:d.tarot}:{}),avatarLineage:cardAvatarLineage(plan.avatars,d.design.avatar_uses),state:'designed',originCallId:callId});
    await atomic(path.join(dir(run.id),'card-ids',d.id+'.json'),{ordinal:d.ordinal});
    await atomic(path.join(dir(run.id),'catalog',d.conceptDigest+'.json'),{id:d.id,ordinal:d.ordinal,title:d.design.title,summary:d.design.summary.slice(0,700),concept_key:d.design.concept_key});
   }
@@ -86,7 +88,17 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
     if(!prepared){if(!await admit(`LEO · sections ${windowStart+1}–${Math.min(windowStart+4,run.sectionCount)}`,textTimeoutMs))return;const chunks=[];for(let n=windowStart;n<Math.min(windowStart+4,run.sectionCount);n++){const c=await section(run,plan,n);if(c.text.trim())chunks.push(c);}
      const result=await paid(run,windowId,'leo',request(plan.config.leoModel,contract.leo(plan,chunks,run.continuity)));prepared=contract.validateLeo(parsed(result),chunks.map(c=>c.id));await atomic(path.join(dir(id),'preparation',windowId+'.json'),prepared);run.continuity={set_name:prepared.set_name,summary:prepared.summary.slice(0,2000),yarn:prepared.yarn?.slice(0,4000)||''};await save(run);
     }
-    const chunk=current;if(!await admit(`Thor · section ${run.chunkCursor+1}/${run.sectionCount} · discovery page ${run.pageCursor+1}`,textTimeoutMs))return;
+    let chunk=current;
+    if(current.tarotSlots&&run.pageCursor){
+     const acceptedSlots=new Set();
+     for(let i=0;i<run.pageCursor;i++){
+      const prior=await json(path.join(dir(id),'pages',`thor-${run.chunkCursor}-${i}.json`));
+      for(const decision of prior.decisions)acceptedSlots.add(decision.tarot.slot);
+     }
+     chunk={...current,tarotSlots:current.tarotSlots.filter(goal=>!acceptedSlots.has(goal.slot))};
+     if(!chunk.tarotSlots.length)throw Error('Tarot continuation has no unfilled slots.');
+    }
+    if(!await admit(`Thor · section ${run.chunkCursor+1}/${run.sectionCount} · discovery page ${run.pageCursor+1}`,textTimeoutMs))return;
     if((run.stalledPages||0)>=2)throw Error('Thor continued twice without discovering a new concept. Saved pages need review before further paid discovery.');
     const callId=`thor-${run.chunkCursor}-${run.pageCursor}`;let accepted=await optional(path.join(dir(id),'pages',callId+'.json'));
     if(!accepted){const existing=await catalog(run,chunk);const result=await paid(run,callId,'thor',request(plan.config.thorModel,contract.thor(plan,chunk,prepared,existing,run.pageCursor,run.recent)));accepted=await acceptPage(run,plan,chunk,callId,parsed(result),existing);}
@@ -95,11 +107,25 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
     if(accepted.hasMore)run.pageCursor++;else{run.chunkCursor++;run.processedSections=run.chunkCursor;run.pageCursor=0;run.recent=[];}
     run.lastCommittedAt=new Date(now()).toISOString();await save(run);
    }
-   run.analysisComplete=true;run.phase='artwork';run.stage=`Discovery complete · ${run.totalCards} Cards designed`;await save(run);
+   if(plan.tarotGuide&&run.totalCards!==plan.tarotGuide.totalSlots)throw Error('Tarot discovery count does not match frozen guide; no artwork was started.');run.analysisComplete=true;run.phase='artwork';run.stage=`Discovery complete · ${run.totalCards} Cards designed`;await save(run);
   }
   if(mode==='design'){run.state='designed';run.pauseReason='design-review';await save(run);return;}
+  const tarotEvidence=plan.tarotGuide?await optional(path.join(local(id),'tarot-evidence-review.json')):null;
+  if(tarotEvidence&&(tarotEvidence.schema!=='hapa.tarot.evidence-review.v1'||tarotEvidence.runId!==id||tarotEvidence.sourceHash!==run.sourceHash||!/^[a-f0-9]{64}$/.test(tarotEvidence.originalReportSha256)||Object.keys(tarotEvidence.cards||{}).length!==run.totalCards))throw Error('Tarot evidence review is not bound to the complete frozen guide.');
+  let tarotReportLines=null;
+  if(tarotEvidence){
+   const report=await fs.readFile(path.join(local(id),'tarot-original-report.md'));
+   if(report.length>2*1024*1024||hash(report)!==tarotEvidence.originalReportSha256)throw Error('Tarot evidence review original report digest does not match.');
+   tarotReportLines=report.toString('utf8').split(/\r?\n/);
+  }
   while(run.imageCursor<run.totalCards){
    const cardFile=path.join(dir(id),'cards',numbered(run.imageCursor)+'.json');const card=await json(cardFile);
+   if(tarotEvidence&&!card.registration){
+    const entry=tarotEvidence.cards[card.id];
+    if(!entry||entry.slot!==card.tarot?.slot||!Number.isSafeInteger(entry.originalReportLine)||entry.originalReportLine<1||typeof entry.quote!=='string'||entry.quote.length<15||entry.quote.length>160||entry.quote.startsWith('[Report line ')||!tarotReportLines[entry.originalReportLine-1]?.includes(entry.quote))throw Error('Invalid Tarot evidence citation; artwork not dispatched.');
+    card.tarotEvidenceReview={...entry,originalReportSha256:tarotEvidence.originalReportSha256};
+    card.design={...card.design,evidence_quotes:[entry.quote],validationWarnings:[...new Set([...(card.design.validationWarnings||[]),'Original report excerpt selected by the editorial roster. Model interpretation remains a review candidate.'])]};
+   }
    if(!card.image){if(imageLimit!==null&&run.imageCount-startImages>=imageLimit){run.state='paused';run.pauseReason='image-budget';run.stage=`Image batch complete · ${run.totalCards-run.imageCursor} designs waiting`;await save(run);return;}
     if(!await admit(`Artwork · ${run.imageCursor+1}/${run.totalCards}`,imageTimeoutMs))return;await registerCard.preflight?.({run});
     const used=(card.design.avatar_uses||[]).map(use=>({use,avatar:plan.avatars.find(a=>a.avatarId===use.avatar_id)}));if(used.some(x=>!x.avatar))throw Error('Unknown Avatar in saved design.');const references=used.filter(x=>x.avatar.image);

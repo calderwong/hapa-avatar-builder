@@ -88,3 +88,95 @@ test('one section can discover 105 distinct Cards through continuation pages wit
 test('shared private-control cap holds before paid dispatch and resumes when temporary pressure clears',async t=>{
  const f=await fixture(t);const p=await f.prepare();const controls=path.join(f.root,'private','Hell Week Runs');const pressure=path.join(controls,'test-only-pressure');const h=await fs.open(pressure,'w');await h.truncate(128*1024**2);await h.close();await assert.rejects(()=>f.engine.start({id:p.id}),/shared storage ceiling/);assert.equal(f.calls.length,0);assert.equal((await f.engine.status({id:p.id})).state,'prepared');await fs.unlink(pressure);const r=await execute(createHellWeekGeneration(f.options),p.id,{mode:'design'});assert.equal(r.state,'designed');assert.equal(f.calls.length,2);
 });
+
+test('catalog skips external-volume AppleDouble sidecars without losing cards',async t=>{
+ const f=await fixture(t,{text:('Seeds survive in the archive.\n\n').repeat(600),page:()=>({cards:[design('seed preservation')],has_more:false,coverage_note:'A repeated concept.'})});
+ const p=await f.prepare();assert.ok(p.sectionCount>1);
+ f.setHook(async({url,body,calls})=>{
+  if(!url.endsWith('/responses')||calls.length!==2)return;
+  const catalog=path.join(f.mediaStore.root,'runs-v2',p.id,'catalog');
+  await fs.writeFile(path.join(catalog,'._'+ 'a'.repeat(64)+'.json'),Buffer.from('00051607000200004d6163','hex'));
+ });
+ const r=await execute(f.engine,p.id,{mode:'design'});
+ assert.equal(r.state,'designed');assert.equal(r.totalCards,1);
+ assert.equal(r.duplicateOccurrences,p.sectionCount-1);
+ assert.ok(f.calls.every(c=>c.url.endsWith('/responses')));
+});
+
+test('normalizes quoted null without accepting an invented duplicate ID',async t=>{
+ for(const [value,state] of [['null','designed'],['unknown-card-id','blocked']]){
+  const f=await fixture(t,{page:()=>({cards:[design('literal null',{duplicate_of:value})],has_more:false,coverage_note:'One concept.'})});
+  const p=await f.prepare();const r=await execute(f.engine,p.id,{mode:'design'});
+  assert.equal(r.state,state);assert.equal(f.calls.length,2);
+  if(state==='designed')assert.equal(r.totalCards,1);
+  else assert.match(r.error,/unknown duplicate Card/);
+ }
+});
+
+test('Tarot guide uses exact UTF-8 chapter evidence, LEO planning, and frozen Thor slot/cast order through artwork',async t=>{
+ const text='A source about roots and growth. 🍃';
+ const prefix='A distinct source talks about navigating tides. \n\n';
+ const use=avatar_id=>({avatar_id,role:'guide',reason:'Supports the story'});
+ const f=await fixture(t,{text:prefix+text,options:{avatarReferences:{
+  snapshot:async selections=>selections.map(({avatarId},i)=>({avatarId,name:i?'Leo':'Falka',snapshotHash:'fixture-'+avatarId,image:{path:avatarId,mimeType:'image/png',sha256:'fixture'}})),
+  readImages:async references=>references.map((r,i)=>({bytes:Buffer.concat([png,Buffer.from(r.path)]),fileName:i+'-ref.png',mimeType:'image/png'}))
+ }},page:i=>({
+  cards:[...i.tarot_goals].reverse().map(goal=>design(goal.slot,{title:goal.title,avatar_uses:goal.cast.map(use)})),
+  has_more:false,coverage_note:'All planned slots are grounded.'
+ })});
+ const first={slot:'major-00',arcana:'The Fool',title:'New Passage',cast:['avatar-46'],intention:'Take a first step.'};
+ const second={slot:'major-01',arcana:'The Magician',title:'Root Weaver',cast:['avatar-8','avatar-46'],intention:'Understand how roots grow.'};
+ const tarotGuide={chapters:[{bytes:Buffer.byteLength(prefix),slots:[first]},{bytes:Buffer.byteLength(text),slots:[second]}]};
+ const selections=[{avatarId:'avatar-8'},{avatarId:'avatar-46'}];
+ const p=await f.engine.create({filePath:f.input,avatarSelections:selections,tarotGuide});
+ await f.engine._active();
+ assert.equal((await f.engine.status({id:p.id})).sectionCount,2);
+ assert.equal(p.targetCards,2);
+ assert.equal(f.calls.length,0);
+ const r=await execute(f.engine,p.id,{mode:'design'});
+ assert.equal(r.state,'designed',r.error);
+ assert.deepEqual(r.cards.map(c=>c.tarot),[first,second]);
+ assert.equal(f.calls.length,3);
+ const leo=JSON.parse(f.calls[0].body.input),thor=JSON.parse(f.calls[2].body.input);
+ assert.deepEqual(leo.tarot_goals_by_section,{'section-1':[first],'section-2':[second]});
+ assert.deepEqual(thor.tarot_goals,[second]);
+ assert.equal(thor.primary_source[0].text,text);
+ assert.equal(thor.primary_source[0].start,Buffer.byteLength(prefix));
+ assert.ok(thor.source_excerpts.every(x=>text.includes(x.text)));
+ assert.ok(r.cards[1].design.evidence_quotes.every(q=>text.includes(q)));
+ const done=await execute(f.engine,p.id);
+ assert.equal(done.state,'complete',done.error);
+ const images=f.calls.filter(c=>c.url.endsWith('/images/edits'));
+ assert.equal(images.length,2);
+ assert.deepEqual(images.map(c=>c.body.getAll('image[]').length),[1,2]);
+ assert.deepEqual(Buffer.from(await images[1].body.getAll('image[]')[0].arrayBuffer()),Buffer.concat([png,Buffer.from('avatar-8')]));
+ assert.deepEqual([...f.registered.values()][1].card.avatarLineage.used.map(x=>x.avatarId),second.cast);
+});
+
+test('Tarot guide rejects malformed bounds, duplicated slots, and a wrong Thor cast before painting',async t=>{
+ const text='A source about roots.';
+ const goal={slot:'major-00',arcana:'The Fool',title:'New Passage',cast:['avatar-8'],intention:'Take a first step.'};
+ const f=await fixture(t,{text,options:{avatarReferences:{snapshot:async()=>[{avatarId:'avatar-8',name:'Falka'}]}},page:()=>({cards:[design(goal.slot,{title:goal.title,avatar_uses:[]})],has_more:false,coverage_note:'A distinct idea.'})});
+ const prepare=chapters=>f.engine.create({filePath:f.input,avatarSelections:[{avatarId:'avatar-8'}],tarotGuide:{chapters}});
+ await assert.rejects(()=>prepare([{bytes:1,slots:[goal]}]),/exactly/);
+ await assert.rejects(()=>prepare([{bytes:Buffer.byteLength(text),slots:[goal,goal]}]),/unique lowercase slug/);
+ const p=await prepare([{bytes:Buffer.byteLength(text),slots:[goal]}]);await f.engine._active();
+ const result=await execute(f.engine,p.id);
+ assert.equal(result.state,'blocked');
+ assert.match(result.error,/Avatar cast/);
+ assert.equal(f.calls.length,2);
+ assert.equal(f.registered.size,0);
+});
+
+test('Tarot preserves a valid partial page and asks only for remaining planned slots',async t=>{
+ const text='A first witness and a separate promise share this page but not the same meaning.';
+ const first={slot:'first',arcana:'The Fool',title:'First',cast:[],intention:'Beginning'};
+ const second={slot:'second',arcana:'Justice',title:'Second',cast:[],intention:'Witness'};
+ const f=await fixture(t,{text,page:i=>({cards:[design(i.tarot_goals[0].slot,{title:i.tarot_goals[0].title})],has_more:false,coverage_note:''})});
+ const p=await f.engine.create({filePath:f.input,tarotGuide:{chapters:[{bytes:Buffer.byteLength(text),slots:[first,second]}]}});
+ await f.engine._active();
+ const r=await execute(f.engine,p.id,{mode:'design'});
+ assert.equal(r.state,'designed');assert.deepEqual(r.cards.map(c=>c.tarot.slot),['first','second']);
+ const thor=f.calls.filter(c=>JSON.parse(c.body.input).tarot_goals);
+ assert.deepEqual(thor.map(c=>JSON.parse(c.body.input).tarot_goals.map(g=>g.slot)),[['first','second'],['second']]);
+});

@@ -16,7 +16,7 @@ app.whenReady().then(async () => {
   const option = name => process.argv.slice(2).find(s => s.startsWith(`--${name}=`))?.slice(name.length + 3);
   try {
     if (command === '--help') {
-      console.log('hell-week.cjs status [RUN_ID] | avatars | avatar-options ID | create FILE [--avatars=ID,ID] [--avatar-selections=FILE.json] | prepare RUN_ID | run/resume RUN_ID [--design-only] [--images=COUNT] | pause RUN_ID | reconcile LEGACY_RUN_ID (no paid generation)\nUse --api-base=http://127.0.0.1:8797 and HAPA_AVATAR_ADMIN_TOKEN for Card registration. create performs no paid calls. run/resume performs paid OpenAI requests. --retry-rejected permits one retry of a known rejected request; unknown outcomes never automatically replay. --retry-unknown=CALL_ID --acknowledge-possible-duplicate-charge permits one explicitly acknowledged recovery request, then pauses. --repair-thor-evidence selects exact source quotations for a saved design, then continues. --repair-leo-window=2 completes only missing preparations in zero-based LEO window 2 and pauses.'); return;
+      console.log('hell-week.cjs status [RUN_ID] | avatars | avatar-options ID | create FILE [--avatars=ID,ID] [--avatar-selections=FILE.json] [--tarot-guide=GUIDE.json] | prepare RUN_ID | run/resume RUN_ID [--design-only] [--images=COUNT] | pause RUN_ID | reconcile LEGACY_RUN_ID (no paid generation)\nUse --api-base=http://127.0.0.1:8797 and HAPA_AVATAR_ADMIN_TOKEN for Card registration. create performs no paid calls. run/resume performs paid OpenAI requests. --retry-rejected permits one retry of a known rejected request; unknown outcomes never automatically replay. --retry-unknown=CALL_ID --acknowledge-possible-duplicate-charge permits one explicitly acknowledged recovery request, then pauses. --repair-thor-evidence selects exact source quotations for a saved design, then continues. --repair-leo-window=2 completes only missing preparations in zero-based LEO window 2 and pauses.'); return;
     }
     if (option('max-cards') !== undefined) throw Error('--max-cards is retired for new runs. Card discovery has no fixed count limit; use --images=COUNT on run/resume to pause artwork after a batch.');
     const credentialStore = createProviderCredentialStore({ userDataPath: app.getPath('userData'), repositoryRoot: root, safeStorage });
@@ -25,7 +25,15 @@ app.whenReady().then(async () => {
     let result;
     if (command === 'avatars') result = await engine.avatars();
     else if (command === 'avatar-options') result = await engine.avatarOptions({ avatarId: value });
-    else if (command === 'create') result = await engine.create({ workflow: 'semantic', name: path.basename(value), filePath: path.resolve(value), avatarSelections: option('avatar-selections') ? JSON.parse(await fs.readFile(option('avatar-selections'), 'utf8')) : (option('avatars') || '').split(',').filter(Boolean).map(avatarId => ({ avatarId })) });
+    else if (command === 'create') {
+      const guideFile=option('tarot-guide');
+      let tarotGuide;
+      if(guideFile!==undefined){
+        if(!guideFile || (await fs.stat(guideFile)).size>256*1024) throw Error('Choose a Tarot guide JSON file up to 256 KiB.');
+        tarotGuide=JSON.parse(await fs.readFile(guideFile,'utf8'));
+      }
+      result = await engine.create({ tarotGuide, workflow: 'semantic', name: path.basename(value), filePath: path.resolve(value), avatarSelections: option('avatar-selections') ? JSON.parse(await fs.readFile(option('avatar-selections'), 'utf8')) : (option('avatars') || '').split(',').filter(Boolean).map(avatarId => ({ avatarId })) });
+    }
     else if (command === 'prepare') { await engine.prepareMore({id:value}); await engine._active(); result = await engine.status({id:value}); }
     else if (['run', 'resume'].includes(command)) { await engine.start({ id: value, mode: rest.includes('--design-only') ? 'design' : 'all', imageLimit: option('images') === undefined ? null : Number(option('images')), retryRejected: rest.includes('--retry-rejected'), retryUnknownCallId: option('retry-unknown') || null, acknowledgePossibleDuplicateCharge: rest.includes('--acknowledge-possible-duplicate-charge'), repairThorEvidence: rest.includes('--repair-thor-evidence'), repairLeoWindow: option('repair-leo-window') === undefined ? null : Number(option('repair-leo-window')) }); await engine._active(); result = await engine.status({ id: value }); }
     else if (command === 'reconcile') result = await engine.reconcile({ id: value });
