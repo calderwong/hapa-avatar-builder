@@ -73,7 +73,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
   run.totalCards=page.totalAfter;run.duplicateOccurrences=page.duplicatesBefore+page.decisions.filter(d=>d.duplicate).length;run.recent=[...run.recent,...page.decisions.map(d=>({id:d.id,concept_key:d.design.concept_key,title:d.design.title.slice(0,300)}))].slice(-16);
   return page;
  }
- async function execute(id,unlock,{mode='all',imageLimit=null,recoveryOnly=false}={}){let run;try{
+ async function execute(id,unlock,{mode='all',imageLimit=null,imageConcurrency=1,recoveryOnly=false}={}){let run;try{
   const loaded=await read(id);run=loaded.run;const plan=loaded.plan;await admission();if(['prepare','reviewed-design-import'].includes(run.phase))throw Error('Finish source/design preparation before starting artwork.');
   const deadline=now()+leaseMs,startImages=run.imageCount,startAttempts=run.attempts;
   run.state='running';run.error=null;await save(run);
@@ -118,42 +118,149 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
    if(report.length>2*1024*1024||hash(report)!==tarotEvidence.originalReportSha256)throw Error('Tarot evidence review original report digest does not match.');
    tarotReportLines=report.toString('utf8').split(/\r?\n/);
   }
-  while(run.imageCursor<run.totalCards){
-   const cardFile=path.join(dir(id),'cards',numbered(run.imageCursor)+'.json');const card=await json(cardFile);
+  const fileFor = ordinal => path.join(dir(id),'cards',numbered(ordinal)+'.json');
+  function bindEvidence(card) {
    if(tarotEvidence&&!card.registration){
     const entry=tarotEvidence.cards[card.id];
     if(!entry||entry.slot!==card.tarot?.slot||!Number.isSafeInteger(entry.originalReportLine)||entry.originalReportLine<1||typeof entry.quote!=='string'||entry.quote.length<15||entry.quote.length>160||entry.quote.startsWith('[Report line ')||!tarotReportLines[entry.originalReportLine-1]?.includes(entry.quote))throw Error('Invalid Tarot evidence citation; artwork not dispatched.');
     card.tarotEvidenceReview={...entry,originalReportSha256:tarotEvidence.originalReportSha256};
     card.design={...card.design,evidence_quotes:[entry.quote],validationWarnings:[...new Set([...(card.design.validationWarnings||[]),'Original report excerpt selected by the editorial roster. Model interpretation remains a review candidate.'])]};
    }
+  }
+  function imageRequest(card) {
+    const used=(card.design.avatar_uses||[]).map(use=>({use,avatar:plan.avatars.find(a=>a.avatarId===use.avatar_id)}));if(used.some(x=>!x.avatar))throw Error('Unknown Avatar in saved design.');const references=used.filter(x=>x.avatar.image);
+    card.imagePrompt=`${card.design.image_prompt}
+
+${AESTHETIC}`+(used.length?'\n\nCreative Avatar references:\n'+used.map(({avatar,use})=>`${avatar.name}: ${use.role}. ${use.reason} ${avatar.image?`Reference image ${references.findIndex(x=>x.avatar.avatarId===avatar.avatarId)+1}; preserve recognizable identity.`:'Text profile only: '+JSON.stringify(avatar.context)}`).join('\n')+'\nPreserve the adventurous scene; do not copy a reference sheet.':'');
+    if(plan.reviewedDesigns?.exactPrompt){if(card.reviewedDesign?.promptSha256!==hash(card.design.image_prompt))throw Error('Reviewed prompt changed; prepare an explicit new branch.');card.imagePrompt=card.design.image_prompt;}
+    return {model:plan.config.imageModel,prompt:card.imagePrompt,quality:plan.config.quality,size:plan.config.size,output_format:'png',n:1,...(references.length?{referenceImages:references.map(x=>x.avatar.image)}:{})};
+  }
+  async function registerOne(card,cardFile) {
+    const chunk={id:card.chunkId,spans:card.sourceSpans};
+    card.relatedSourceCount=(await fs.readdir(path.join(dir(id),'occurrences',card.id)).catch(e=>{if(e.code==='ENOENT')return [];throw e;})).length;
+    const bytes=await mediaStore.read(card.image.storage);if(hash(bytes)!==card.image.sha256)throw Error('Artwork digest mismatch.');
+    card.registration=await registerCard({run,card,chunk,imageBytes:bytes});card.state='saved';await atomic(cardFile,card);
+  }
+  if(imageConcurrency>1||run.artworkProtocol==='per-slot-v1'){
+    run.artworkProtocol='per-slot-v1';
+    run.imageConcurrency=imageConcurrency;
+    const saved = new Set();
+    let illustrated=0;
+    for(let n=0;n<run.totalCards;n++){
+      const card=await json(fileFor(n));
+      if(card.ordinal!==n||card.registration&&!card.image)throw Error('Inconsistent saved artwork slot.');
+      if(card.image)illustrated++;
+      if(card.registration)saved.add(n);
+    }
+    let earliest=0;
+    function counts(){
+      while(saved.has(earliest))earliest++;
+      run.imageCursor=earliest;
+      run.imageCount=illustrated;
+      run.savedCards=saved.size;
+    }
+    counts();
+    // Restore ledger high-water and unresolved receipts before issuing a new
+    // ordinal, including crashes between receipt write and run control save.
+    for(const entry of await fs.readdir(dir(id),{withFileTypes:true})){
+      if(!entry.isFile()||!/^image-\d+\.receipt\.json$/.test(entry.name))continue;
+      const receipt=await json(path.join(dir(id),entry.name));
+      if(!Number.isSafeInteger(receipt.globalAttempt)||receipt.globalAttempt<1)throw Error('Invalid saved image attempt number.');
+      run.attempts=Math.max(run.attempts,receipt.globalAttempt);
+      if(receipt.state!=='complete')run.calls[entry.name.slice(0,-'.receipt.json'.length)]=receipt;
+    }
+    await save(run);
+    const authorized=run.recoveryCall;
+    let claimed=0, held=0, holdReason=null, rateLimited=false, fatal=null;
+    if(recoveryOnly&&!authorized)throw Error('Recovery requires one explicitly selected request.');
+    async function admitNew(){
+      if(fatal||rateLimited||holdReason)return false;
+      const control=await optional(path.join(local(id),'control.json'));
+      if(control?.pauseRequested)holdReason='operator';
+      else if(now()+imageTimeoutMs+30000>deadline)holdReason='lease';
+      else if(imageLimit!==null&&claimed>=imageLimit)holdReason='image-budget';
+      if(holdReason)return false;
+      await registerCard.preflight?.({run});
+      claimed++;
+      return true;
+    }
+    async function render(n){
+      try{
+        const cardFile=fileFor(n),card=await json(cardFile);
+        if(card.registration)return;
+        bindEvidence(card);
+        if(!card.image){
+          const result=await paid(run,'image-'+n,'image',imageRequest(card),{admitNew,defer:!recoveryOnly});
+          if(!result)return;
+          await paid.serialized(async()=>{
+            card.image=result;card.state='illustrated';await atomic(cardFile,card);
+            illustrated++;counts();await save(run);
+          });
+        }
+        // Registration is local and idempotent by card ID; even after a pause
+        // request, finish already admitted work before releasing the worker.
+        await paid.serialized(async()=>{
+          await registerOne(card,cardFile);
+          saved.add(n);counts();run.lastCommittedAt=new Date(now()).toISOString();
+          await save(run);
+        });
+      }catch(error){
+        if(error.code==='HW_IMAGE_DEFERRED'){held++;rateLimited ||= !!error.rateLimited;}
+        else fatal ||= error;
+      }
+    }
+    const first=recoveryOnly?Number(/^image-(\d+)$/.exec(authorized)?.[1]):earliest;
+    if(!Number.isSafeInteger(first)||first<0||first>run.totalCards)throw Error('Invalid artwork recovery slot.');
+    const end=recoveryOnly?first+1:run.totalCards;
+    // A bounded cohort drains fully on pause, storage failure, or 429. No
+    // additional image calls after a hard failure in an admitted cohort.
+    for(let n=first;n<end&&!fatal&&!holdReason&&!rateLimited;){
+      const group=[];
+      for(;n<end&&group.length<imageConcurrency;n++)if(!saved.has(n))group.push(n);
+      if(group.length)await Promise.all(group.map(render));
+    }
+    if(fatal)throw fatal;
+    if(recoveryOnly){delete run.recoveryCall;holdReason='recovery';}
+    run.heldImageCount=Object.values(run.calls).filter(c=>c.stage==='image'&&['submitted','unknown','rejected'].includes(c.state)).length;
+    if(saved.size<run.totalCards||recoveryOnly){
+      run.state=held||rateLimited?'blocked':holdReason==='lease'?'yielded':'paused';
+      run.error=rateLimited?'Image rate limit reached; no requests retried.':held?`${held} image request(s) require review. Other saved Cards were kept.`:null;
+      run.pauseReason=holdReason;
+      run.stage=`${saved.size}/${run.totalCards} Cards saved · ${run.totalCards-saved.size} remaining`;
+      await save(run);return;
+    }
+  } else while(run.imageCursor<run.totalCards){
+   const cardFile=fileFor(run.imageCursor);const card=await json(cardFile);
+   bindEvidence(card);
    if(!card.image){if(imageLimit!==null&&run.imageCount-startImages>=imageLimit){run.state='paused';run.pauseReason='image-budget';run.stage=`Image batch complete · ${run.totalCards-run.imageCursor} designs waiting`;await save(run);return;}
     if(!await admit(`Artwork · ${run.imageCursor+1}/${run.totalCards}`,imageTimeoutMs))return;await registerCard.preflight?.({run});
-    const used=(card.design.avatar_uses||[]).map(use=>({use,avatar:plan.avatars.find(a=>a.avatarId===use.avatar_id)}));if(used.some(x=>!x.avatar))throw Error('Unknown Avatar in saved design.');const references=used.filter(x=>x.avatar.image);
-    card.imagePrompt=`${card.design.image_prompt}\n\n${AESTHETIC}`+(used.length?'\n\nCreative Avatar references:\n'+used.map(({avatar,use})=>`${avatar.name}: ${use.role}. ${use.reason} ${avatar.image?`Reference image ${references.findIndex(x=>x.avatar.avatarId===avatar.avatarId)+1}; preserve recognizable identity.`:'Text profile only: '+JSON.stringify(avatar.context)}`).join('\n')+'\nPreserve the adventurous scene; do not copy a reference sheet.':'');
-    if(plan.reviewedDesigns?.exactPrompt){if(card.reviewedDesign?.promptSha256!==hash(card.design.image_prompt))throw Error('Reviewed prompt changed; prepare an explicit new branch.');card.imagePrompt=card.design.image_prompt;}
-    card.image=await paid(run,`image-${run.imageCursor}`,'image',{model:plan.config.imageModel,prompt:card.imagePrompt,quality:plan.config.quality,size:plan.config.size,output_format:'png',n:1,...(references.length?{referenceImages:references.map(x=>x.avatar.image)}:{})});card.state='illustrated';await atomic(cardFile,card);
+    card.image=await paid(run,`image-${run.imageCursor}`,'image',imageRequest(card));card.state='illustrated';await atomic(cardFile,card);
    }
    // Derive counts from the sequential durable ordinal, including cursor/receipt recovery gaps.
    run.imageCount=Math.max(run.imageCount,run.imageCursor+1);await save(run);
-   if(!card.registration){if(!await admit(`Saving Card · ${run.imageCursor+1}/${run.totalCards}`,30000))return;const chunk={id:card.chunkId,spans:card.sourceSpans};card.relatedSourceCount=(await fs.readdir(path.join(dir(id),'occurrences',card.id)).catch(e=>{if(e.code==='ENOENT')return [];throw e;})).length;const bytes=await mediaStore.read(card.image.storage);if(hash(bytes)!==card.image.sha256)throw Error('Artwork digest mismatch.');card.registration=await registerCard({run,card,chunk,imageBytes:bytes});card.state='saved';await atomic(cardFile,card);}
+   if(!card.registration){if(!await admit(`Saving Card · ${run.imageCursor+1}/${run.totalCards}`,30000))return;await registerOne(card,cardFile);}
    run.imageCursor++;run.savedCards=run.imageCursor;run.lastCommittedAt=new Date(now()).toISOString();await save(run);
   }
   run.phase='complete';run.state='complete';run.stage=run.totalCards?'Ready for review':'Source reviewed · no distinct Cards warranted';await save(run);
  }catch(error){if(run){run.state='blocked';run.error=safeError(error);await save(run);}else throw error;}finally{await unlock();}}
- async function start({id,mode='all',imageLimit=null,retryUnknownCallId=null,acknowledgePossibleDuplicateCharge=false,retryRejected=false,repairThorEvidence=false,repairLeoWindow=null}={}){
+ async function start({id,mode='all',imageLimit=null,imageConcurrency=1,retryUnknownCallId=null,acknowledgePossibleDuplicateCharge=false,retryRejected=false,repairThorEvidence=false,repairLeoWindow=null}={}){
   if(repairThorEvidence||repairLeoWindow!==null)throw Error('Legacy repair options do not apply to this discovery run. Saved responses are retained for review.');if(active)throw Error('A Hell Week run is active.');if(!['all','design','images'].includes(mode))throw Error('Choose discovery, images or the complete workflow.');if(imageLimit!==null&&(!Number.isSafeInteger(imageLimit)||imageLimit<1))throw Error('Image batch size must be a positive whole number, or empty for all.');
+  if(!Number.isSafeInteger(imageConcurrency)||imageConcurrency<1||imageConcurrency>3)throw Error('Image concurrency must be 1–3.');
+  if(imageConcurrency>1&&!mediaStore?.claim)throw Error('Concurrent artwork requires a reservation-aware external store.');
   const unlock=await lock(id);try{const{run}=await read(id);if(run.phase==='reviewed-design-import')throw Error('Resume the exact reviewed-design import before artwork.');if(run.state==='complete'){await unlock();return status({id});}await admission();
    if(retryUnknownCallId&&retryRejected)throw Error('Choose one recovery action.');
+   if(imageConcurrency>1&&(retryUnknownCallId||retryRejected||run.recoveryCall))throw Error('Recover one specific request at concurrency 1.');
+   if(run.artworkProtocol==='per-slot-v1'&&retryRejected)throw Error('Select an exact rejected image call to recover.');
    let recoveryOnly=false;
    for(const[callId,receipt]of Object.entries(run.calls)){
-    const retry=callId===retryUnknownCallId&&['submitted','unknown'].includes(receipt.state)||retryRejected&&receipt.state==='rejected';if(!retry)continue;
+    const retry=callId===retryUnknownCallId&&(['submitted','unknown'].includes(receipt.state)||run.artworkProtocol==='per-slot-v1'&&receipt.state==='rejected')||retryRejected&&receipt.state==='rejected';if(!retry)continue;
     if(receipt.attempt>=2)throw Error('This request has reached its one-retry limit.');if(receipt.state!=='rejected'&&!acknowledgePossibleDuplicateCharge)throw Error('Acknowledge possible duplicate billing before retrying this uncertain request.');
     if(await optional(path.join(dir(id),callId+'.result.json')))throw Error('A saved response exists. Use ordinary Resume without another paid request.');
     await atomic(path.join(dir(id),'attempts',`${callId}-${receipt.attempt}.json`),{receipt,request:await json(path.join(dir(id),callId+'.request.json'))});receipt.state='retry-authorized';receipt.retryAuthorization={at:new Date(now()).toISOString(),possibleDuplicateChargeAcknowledged:acknowledgePossibleDuplicateCharge};run.recoveryCall=callId;recoveryOnly=true;
    }
    if(retryUnknownCallId&&!recoveryOnly)throw Error('That request is not eligible for recovery.');
    if(run.recoveryCall&&run.calls[run.recoveryCall]?.state==='retry-authorized')recoveryOnly=true;
-   await atomic(path.join(local(id),'control.json'),{pauseRequested:false});await journal(id,{event:'execution-authorized',mode,imageLimit,recoveryOnly,attempts:run.attempts,imageCount:run.imageCount});await save(run);activeId=id;active=execute(id,unlock,{mode,imageLimit,recoveryOnly}).finally(()=>{active=null;activeId=null});active.catch(()=>{});return{...run,state:'starting'};
+   await atomic(path.join(local(id),'control.json'),{pauseRequested:false});await journal(id,{event:'execution-authorized',mode,imageLimit,imageConcurrency,recoveryOnly,attempts:run.attempts,imageCount:run.imageCount});await save(run);activeId=id;active=execute(id,unlock,{mode,imageLimit,imageConcurrency,recoveryOnly}).finally(()=>{active=null;activeId=null});active.catch(()=>{});return{...run,state:'starting'};
   }catch(e){await unlock();throw e;}
  }
  async function status({id,offset=0,limit=24,includeCards=true}={}){const{run}=await read(id);const live=activeId===id||(await worker())?.runId===id;offset=Math.max(0,Number.isSafeInteger(offset)?offset:0);limit=Math.min(48,Math.max(1,Number.isSafeInteger(limit)?limit:24));const cards=[];let storageError=null;

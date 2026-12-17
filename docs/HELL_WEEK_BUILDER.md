@@ -65,11 +65,23 @@ V2 local controls are bounded to 128 KiB per run under the shared 128 MiB lane c
 
 Only one worker may own the job store. A second UI/CLI sees that live ownership and cannot overwrite progress or dispatch duplicate requests. Proven-dead locks can be reclaimed once; uncertain ownership fails closed. No child agents or generation workers are spawned by the pipeline itself. External storage checks invoke the bounded system disk-identity utility.
 
-Paid dispatch records a request commitment first. Responses are saved before the next cursor: if interrupted between those commits, resume consumes the saved receipt without replay. A transport failure, HTTP 5xx, or otherwise ambiguous paid result stops for review. The UI explains possible duplicate billing and offers one explicitly confirmed recovery request; it archives the original attempt and pauses after saving that step. Ordinary Resume never authorizes this replay. A known HTTP 4xx rejection permits one explicitly requested retry, with a maximum of two total attempts for that request. Validation failures retain original provider responses and do not automatically buy replacements.
+Paid dispatch records a request commitment first. Responses are saved before the next cursor: if interrupted between those commits, resume consumes the saved receipt without replay. In the serial workflow, a transport failure, HTTP 5xx, or otherwise ambiguous paid result stops for review. In the bounded image workflow, only that slot is held; independent images can continue. The UI explains possible duplicate billing and offers one explicitly confirmed recovery request; it archives the original attempt and pauses after saving that step. Ordinary Resume never authorizes this replay. A known HTTP 4xx rejection permits one explicitly requested retry, with a maximum of two total attempts for that request. Validation failures retain original provider responses and do not automatically buy replacements.
 
-A worker has a 30-minute lease and admits a step only with room for its timeout and a 30-second commit reserve. Text/image timeouts are 180/240 seconds. Long runs yield between steps and need explicit resume. At most one paid request can have an uncertain outcome after interruption. Calls already committed remain protected.
+A worker has a 30-minute lease and admits a step only with room for its timeout and a 30-second commit reserve. Text/image timeouts are 180/240 seconds. Long runs yield between steps and need explicit resume. At most the selected number of in-flight image requests can have an uncertain outcome after interruption. Calls already committed remain protected.
 
 Registration checks the exact local Builder owner before generation and before writes. Native execution establishes an HttpOnly same-origin local session; CLI uses the existing admin-token environment variable. Before first registration, the existing Items/media stores are backed up under ignored `data/backups/hell-week/`. Stable run/Card/artwork IDs and hash checks reconcile incomplete registration. Media and Cards are written through owner APIs, never by directly editing live stores. Each new Card receives origin Hypercore custody before Items/outbox registration. Origin custody, fleet acknowledgement, mint and canon remain separate states.
+
+## Bounded image requests (optional)
+
+The default is one request at a time. With discovery complete, choose 2 or 3 in the desktop run card or pass `--image-concurrency=2` or `--image-concurrency=3` to the CLI on a semantic run. Only image transport overlaps. The same worker owns the run; admission, receipt changes and the local Card registrar are serialized. No service is added and H3 animation is unaffected.
+
+- A continuation's image cap counts new provider requests, including rejected or uncertain requests. Resume does not count reads of already-saved results as new calls.
+- Each admitted attempt has a distinct aggregate byte reservation and a request-bound external image receipt. Its PNG can be recovered after storage commit even if the process died before publishing the transport result. A mismatching or unavailable receipt is never a reason to send again.
+- Saved totals count actual slots, not the highest completed ordinal. If one slot fails, later slots retain their Card IDs and original artwork. The run cannot say complete with an unresolved slot.
+- HTTP 429 holds the next group and drains work already admitted. Storage/owner integrity failures stop new work. A manual pause also drains admitted work. Consult the OpenAI project limits before choosing a higher value; concurrency does not change quotas or per-image cost.
+- Once opted in, slot-aware recovery also applies to subsequent continuations at concurrency 1. Recover a specific held call once through the UI or the exact call-ID CLI option `--retry-unknown=image-N`; acknowledge possible duplicate charges for submitted or unknown calls.
+
+Validation uses fake provider responses and disposable storage. It demonstrates overlapping requests, out-of-order saves, no automatic replay, and preservation of shared limits. It is not a measured provider speedup or a deployment claim.
 
 ## Interfaces
 
@@ -77,7 +89,7 @@ Registration checks the exact local Builder owner before generation and before w
 | --- | --- |
 | Desktop UI | Hell Week → Create Hapa Cards: prepare, start, pause, status, saved artwork and evidence. |
 | Trusted IPC | `hapa-hell-week:create/prepareMore/start/pause/status/asset/reconcile/avatars/avatarOptions`, exposed as `window.hapaHellWeek`; sender restricted to the trusted Builder window. Keys never cross the preload boundary. |
-| CLI | Repository Electron executable with `cli/hell-week.cjs`: `create FILE`, `prepare ID`, `run ID [--design-only] [--images=COUNT]`, `resume ID`, `pause ID`, `status [ID]`. `--help` describes registration options. Create is the no-spend preparation step. |
+| CLI | Repository Electron executable with `cli/hell-week.cjs`: `create FILE`, `prepare ID`, `run ID [--design-only] [--images=COUNT] [--image-concurrency=1|2|3]`, `resume ID`, `pause ID`, `status [ID]`. `--help` describes registration options. Create is the no-spend preparation step. |
 | Owner HTTP | Existing `/api/local-ui-session`, `/api/health`, `/api/media`, `/api/cards/custody/ensure`, `/api/items`, `/api/items/cards`. No new remotely callable paid generation endpoint. |
 | Ordinary browser | Can inspect Dev Proto library; creation explicitly requires the desktop saved-key bridge. This is a stated parity boundary, not a silently broken browser action. |
 

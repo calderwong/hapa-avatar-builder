@@ -13,10 +13,10 @@ const png=Buffer.alloc(30);Buffer.from('89504e470d0a1a0a','hex').copy(png);png.w
 function design(key,extra={}){return{title:key,concept_key:key,duplicate_of:null,kind:'skill',summary:'Preserve a distinct idea.',facts:[],desires:[],uncertainties:[],lore:'A branching garden.',skills:[{name:'Trace',type:'Active',description:'Keep evidence.'}],evidence_quote_ids:['excerpt-1'],visual_thesis:'A seed vault',image_prompt:'A seed vault unfolds into a vast branching landscape.',tags:['memory'],...extra};}
 async function fixture(t,extra={}){
  const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'hw-semantic-')));t.after(()=>fs.rm(root,{recursive:true,force:true}));const input=path.join(root,'notes.md');await fs.writeFile(input,extra.text||'Seeds survive. Keep the original seed archive.');let online=true;
- const mediaStore=createHellWeekStorage({config:{mount:root,volumeUUID:'fixture',directory:'external',storeId:'fixture',maxBytes:64*1024**2,maxObjectBytes:2*1024**2},probeImpl:async()=>{if(!online)throw Error('registered drive offline')}});
+ const mediaStore=createHellWeekStorage({config:{mount:root,volumeUUID:'fixture',directory:'external',storeId:'fixture',maxBytes:extra.storageBytes??64*1024**2,maxObjectBytes:2*1024**2},probeImpl:async()=>{if(!online)throw Error('registered drive offline')}});
  const calls=[],registered=new Map();let hook=extra.hook;
  const options={userDataPath:path.join(root,'private'),mediaStore,credentialStore:{read:async()=> 'fixture-key'},registerCard:async data=>{registered.set(data.card.id,data);return{cardId:data.card.id,uri:data.card.image.storage.path}},...extra.options,fetchImpl:async(url,opts)=>{
-  const body=opts.body instanceof FormData?opts.body:JSON.parse(opts.body);calls.push({url,body});if(hook)await hook({url,body,calls});
+  const body=opts.body instanceof FormData?opts.body:JSON.parse(opts.body);calls.push({url,body});if(hook){const response=await hook({url,body,calls});if(response)return response;}
   if(url.includes('/images/'))return new Response(JSON.stringify({data:[{b64_json:png.toString('base64')}]}));
   const input=JSON.parse(body.input);const value=input.chunks?{set_name:'Seed Archive',summary:'Retain the source',yarn:'Grow without erasure',preparation:Object.fromEntries(input.chunks.map(c=>[c.chunk_id,{focus:'Seeds',why_it_matters:'Continuity',continuity:'Keep identities',sections:[{title:'Seeds',purpose:'Preservation',relationship_to_other_sections:'Distinct source section'}]}]))}:extra.page?extra.page(input):{cards:[design('seed preservation'),design('experiment records')],has_more:false,coverage_note:'Two distinct useful ideas.'};
   return new Response(JSON.stringify({id:'response-'+calls.length,status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(value)}]}]}));
@@ -179,4 +179,68 @@ test('Tarot preserves a valid partial page and asks only for remaining planned s
  assert.equal(r.state,'designed');assert.deepEqual(r.cards.map(c=>c.tarot.slot),['first','second']);
  const thor=f.calls.filter(c=>JSON.parse(c.body.input).tarot_goals);
  assert.deepEqual(thor.map(c=>JSON.parse(c.body.input).tarot_goals.map(g=>g.slot)),[['first','second'],['second']]);
+});
+
+const threeArt = () => ({cards:['alpha','bravo','charlie'].map(name=>design(name,{image_prompt:`A bespoke garden illustration named ${name}.`})),has_more:false,coverage_note:'Three separate concepts.'});
+function taggedPng(value){
+ const bytes=Buffer.from(png);bytes[29]=value;
+ return new Response(JSON.stringify({data:[{b64_json:bytes.toString('base64')}]}));
+}
+test('parallel results can land C then B across ambiguous A; exact bindings and no replay after restart',async t=>{
+ const f=await fixture(t,{page:threeArt});
+ const p=await f.prepare();await execute(f.engine,p.id,{mode:'design'});
+ const waiting=new Map();
+ let ready;const all=new Promise(resolve=>{ready=resolve;});
+ f.setHook(({url,body})=>{
+  if(!url.includes('/images/'))return;
+  const name=/named (\w+)/.exec(body.prompt)[1];
+  return new Promise((resolve,reject)=>{waiting.set(name,{resolve,reject});if(waiting.size===3)ready()});
+ });
+ const run=execute(f.engine,p.id,{mode:'images',imageConcurrency:3});
+ const waitTimeout=AbortSignal.timeout(3000);
+ await Promise.race([all,new Promise((_,reject)=>waitTimeout.addEventListener('abort',()=>reject(Error('Three requests did not overlap.'))))]);
+ waiting.get('alpha').reject(new Error('ambiguous socket loss'));
+ waiting.get('charlie').resolve(taggedPng(3));
+ // Wait for actual C registrar, not a timing assumption.
+ for(let i=0;!f.registered.size&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal([...f.registered.values()][0]?.card.design.title,'charlie');
+ waiting.get('bravo').resolve(taggedPng(2));
+ let r=await run;assert.equal(r.state,'blocked');assert.equal(r.savedCards,2);assert.equal(r.imageCount,2);assert.equal(r.imageCursor,0);assert.equal(r.heldImageCount,1);
+ assert.deepEqual([...f.registered.values()].map(x=>[x.card.design.title,x.imageBytes[29]]),[['charlie',3],['bravo',2]]);
+ assert.equal(r.calls['image-0'].state,'unknown');const before=f.calls.length;
+ f.setHook(()=>{throw Error('Resume must not call provider');});
+ r=await execute(createHellWeekGeneration(f.options),p.id,{mode:'images'});
+ assert.equal(r.savedCards,2);assert.equal(r.state,'blocked');assert.equal(f.calls.length,before);
+ f.setHook(({url})=>{if(url.includes('/images/'))return taggedPng(1)});
+ r=await execute(createHellWeekGeneration(f.options),p.id,{mode:'images',retryUnknownCallId:'image-0',acknowledgePossibleDuplicateCharge:true});
+ assert.equal(r.savedCards,3);assert.equal(r.state,'paused');assert.equal(f.calls.length,before+1);
+ r=await execute(createHellWeekGeneration(f.options),p.id,{mode:'images'});assert.equal(r.state,'complete');assert.equal(f.calls.length,before+1);
+});
+test('recovers an attempt-owned PNG committed before result receipt, without a provider replay',async t=>{
+ const f=await fixture(t);const p=await f.prepare();await execute(f.engine,p.id,{mode:'design'});
+ const real=f.mediaStore.putAttempt;
+ f.mediaStore.putAttempt=async(...args)=>{const r=await real(...args);throw Error('synthetic crash at result boundary '+r.requestHash.slice(0,7));};
+ let r=await execute(f.engine,p.id,{mode:'images',imageConcurrency:2,imageLimit:1});
+ assert.equal(r.savedCards,0);assert.match(r.error,/synthetic crash/);assert.equal(f.calls.filter(c=>c.url.includes('/images/')).length,1);
+ f.mediaStore.putAttempt=real;
+ r=await execute(createHellWeekGeneration(f.options),p.id,{mode:'images',imageConcurrency:2,imageLimit:1});
+ assert.equal(r.savedCards,2);assert.equal(r.state,'complete');assert.equal(f.calls.filter(c=>c.url.includes('/images/')).length,2);
+});
+test('three concurrent admissions with capacity for only one send exactly one image request',async t=>{
+ const f=await fixture(t,{storageBytes:4*1024**2,page:threeArt,hook:async({url})=>{
+  if(url.includes('/images/')){await new Promise(resolve=>setTimeout(resolve,80));return taggedPng(7);}
+ }});
+ const p=await f.prepare();const r=await execute(f.engine,p.id,{mode:'all',imageConcurrency:3});
+ assert.equal(r.state,'blocked');assert.match(r.error,/shared byte ceiling/);assert.equal(r.savedCards,1);
+ assert.equal(f.calls.filter(c=>c.url.includes('/images/')).length,1);
+});
+test('429 drains admitted requests and does not retry or open a new cohort',async t=>{
+ const f=await fixture(t,{page:threeArt,hook:async({url,body})=>{
+  if(!url.includes('/images/'))return;
+  if(body.prompt.includes('alpha'))return new Response(null,{status:429});
+  return taggedPng(2);
+ }});
+ const p=await f.prepare();const r=await execute(f.engine,p.id,{mode:'all',imageConcurrency:2});
+ assert.equal(r.state,'blocked');assert.match(r.error,/rate limit/);assert.equal(r.savedCards,1);
+ assert.equal(f.calls.filter(c=>c.url.includes('/images/')).length,2);
 });

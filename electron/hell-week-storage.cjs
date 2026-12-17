@@ -100,6 +100,66 @@ function createHellWeekStorage({ config, configFile, probeImpl = probe, readFile
     if (bytes.length !== storage.bytes || digest(bytes) !== storage.sha256) throw Error('External artwork digest mismatch.');
     return bytes;
   }
-  return { access, preflight, reserve, put, read, root, config };
+  // Outstanding byte capacity is process-local under the engine's interprocess
+  // worker lock. Recoverable PNG ownership, unlike admission, is durable.
+  const outstanding = new Set();
+  let admissionTail = Promise.resolve();
+  const allowance = config.maxObjectBytes + Math.max(64 * 1024, Math.ceil(config.maxObjectBytes / 4));
+  async function claim(key) {
+    const ready = admissionTail;
+    let next;
+    admissionTail = new Promise(resolve => { next = resolve; });
+    await ready;
+    try {
+      await access();
+      if (outstanding.has(key)) throw Error('Artwork attempt is already reserved.');
+      if (await treeBytes(root) + allowance * (outstanding.size + 1) > config.maxBytes) {
+        const error = Error('Artwork store reached its shared byte ceiling.');
+        error.code = 'HW_IMAGE_CAPACITY';
+        throw error;
+      }
+      outstanding.add(key);
+    } finally { next(); }
+  }
+  const release = key => outstanding.delete(key);
+  const slot = key => path.join(root, 'image-attempts', digest(key) + '.json');
+  const tmp = key => path.join(root, 'image-attempts', digest(key) + '.part');
+  async function publishAttempt(key, info) {
+    const expected = info.result.storage;
+    await fs.mkdir(path.dirname(expected.path), { recursive: true });
+    try { await read(expected); }
+    catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      const staged = await readExternal(tmp(key));
+      if (staged.length !== expected.bytes || digest(staged) !== expected.sha256) throw Error('Interrupted artwork digest mismatch.');
+      await fs.rename(tmp(key), expected.path);
+      await read(expected);
+    }
+    await fs.unlink(tmp(key)).catch(e => { if(e.code !== 'ENOENT') throw e; });
+    return info.result;
+  }
+  async function putAttempt(bytes, key, result, atomic) {
+    if (!outstanding.has(key)) throw Error('Artwork attempt has no live reservation.');
+    if (bytes.length > config.maxObjectBytes || digest(bytes) !== result.sha256) throw Error('Artwork exceeds its reserved size or digest differs.');
+    await access();
+    const relativePath = 'objects/' + result.sha256 + '.png';
+    const storage = { kind:'external-object', ...marker, relativePath, path:path.join(root,relativePath), sha256:result.sha256, bytes:bytes.length };
+    const info = { version:1, key, result:{...result,storage} };
+    await atomic(tmp(key), bytes);
+    await atomic(slot(key), info); // Exact result and attempt ownership precede publish.
+    return publishAttempt(key, info);
+  }
+  async function recoverAttempt(key, requestHash) {
+    await access();
+    const info = await readExternal(slot(key),'utf8').then(JSON.parse).catch(e => { if(e.code==='ENOENT')return null;throw e; });
+    if (!info) return null;
+    const st = info.result?.storage;
+    if (info.version!==1 || info.key!==key || info.result?.requestHash!==requestHash || st?.sha256!==info.result.sha256 ||
+        st.storeId!==config.storeId || st.volumeUUID!==config.volumeUUID || st.path!==path.join(root,'objects',st.sha256+'.png') ||
+        st.relativePath!=='objects/'+st.sha256+'.png' || !/^[a-f0-9]{64}$/.test(st.sha256) ||
+        !Number.isSafeInteger(st.bytes) || st.bytes<24 || st.bytes>config.maxObjectBytes) throw Error('Artwork attempt ownership mismatch.');
+    return publishAttempt(key, info);
+  }
+  return { access, preflight, reserve, put, read, root, config, claim, release, putAttempt, recoverAttempt };
 }
 module.exports = { createHellWeekStorage, treeBytes, DEFAULT };
