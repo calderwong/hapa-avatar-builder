@@ -10,7 +10,7 @@ function text(value, label, max=12000) { if(typeof value!=='string'||!value.trim
 function identity(ref) { if(!ref||typeof ref.id!=='string'||!/^[\w:-]{1,160}$/.test(ref.id)||!Number.isInteger(ref.revision)||ref.revision<1||!/^[a-f0-9]{64}$/.test(ref.digest))throw Error('An exact source record identity is required.'); return ref; }
 function validate(raw) {
  if(typeof raw!=='string'||Buffer.byteLength(raw)>512*1024)throw Error('Reviewed design packet exceeds 512 KiB. Split the explicit selection; no cards are truncated.');
- const packet=JSON.parse(raw);if(packet.schema!==SCHEMA||packet.owner!=='hapa-dreamer')throw Error('Unsupported reviewed-design source.');
+ const packet=JSON.parse(raw);if(packet.schema!==SCHEMA||!['hapa-dreamer','hapa-codex'].includes(packet.owner))throw Error('Unsupported reviewed-design source.');
  text(packet.request_id,'request identity',160);if(!/^[\w:-]{1,160}$/.test(packet.request_id))throw Error('Invalid request identity.');identity(packet.set);
  const model=text(packet.model,'image model',120);if(!/^[a-zA-Z0-9_.:-]+$/.test(model))throw Error('Select an explicit valid image model.');
  const settings=packet.settings||{};if(Object.keys(settings).some(k=>!['quality','size'].includes(k)))throw Error('Unsupported image settings; no settings are silently dropped.');
@@ -21,6 +21,13 @@ function validate(raw) {
   text(item.record_json,'raw source record',256*1024);if(hash(item.record_json)!==item.record.digest)throw Error('Source design fingerprint mismatch.');
   const rawRecord=JSON.parse(item.record_json), b=rawRecord.body;
   if(rawRecord.kind!=='card_design'||!b||!Array.isArray(rawRecord.source_refs)||!rawRecord.source_refs.length)throw Error('Expected an evidence-linked Card design.');
+  if(packet.owner==='hapa-codex'){
+   const lineage=rawRecord.codex_provenance;
+   if(lineage?.model!=='gpt-6.3-astra'||!(/^[a-f0-9-]{36}$/.test(lineage?.threadId||''))||
+      !(/^[a-f0-9]{64}$/.test(lineage?.sourceSha256||''))||lineage.sourceSha256!==packet.set.digest||
+      !Array.isArray(b.evidence_quotes)||b.evidence_quotes.length<1||b.evidence_quotes.length>3)throw Error('Codex design lacks exact writing provenance.');
+   for(const quote of b.evidence_quotes)text(quote,'verified source excerpt',160);
+  }
   for(const key of ['name','description','flavor_text','image_prompt'])text(b[key],key);
   if(!Array.isArray(b.abilities)||b.abilities.length>32||!Array.isArray(b.parameters)||b.parameters.length>64)throw Error('Structured abilities and parameters are required.');
   for(const ability of b.abilities)for(const k of ['name','purpose','trigger','effect','limits','implementation_status'])text(ability[k],k,2000);
@@ -31,7 +38,7 @@ function validate(raw) {
    design:{concept_key:b.concept_id||item.record.id,title:b.name,kind:['object','skill','protocol'].includes(b.card_kind)?b.card_kind:'object',summary:b.description,
     facts:[],desires:[],uncertainties:['Reviewed source design; factual claims have not been independently verified by this import.'],
     lore:b.flavor_text,flavor_text:b.flavor_text,parameters:b.parameters,skills:b.abilities.map(a=>({name:a.name,description:[a.purpose,a.trigger,a.effect,a.limits,a.implementation_status].join('\n'),type:'Passive'})),
-    evidence_quotes:[],visual_thesis:b.description,image_prompt:b.image_prompt,tags:['dreamer','reviewed-design-import'],avatar_uses:[],validationWarnings:['Source references retained exactly; this adapter invents no supporting quotations.']}};
+    evidence_quotes:packet.owner==='hapa-codex'?b.evidence_quotes:[],visual_thesis:b.description,image_prompt:b.image_prompt,tags:[packet.owner==='hapa-codex'?'codex':'dreamer','reviewed-design-import'],avatar_uses:[],validationWarnings:['Source references retained exactly; this adapter invents no supporting quotations.']}};
  });
  const h=hash(packet.request_id),id=`hw-${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20,32)}`;
  return {packet,cards,id,packetHash:hash(raw),config:{imageModel:model,quality:settings.quality,size:settings.size}};
@@ -63,8 +70,8 @@ async function prepareReviewed(raw,{atomic,root,local,dir,save,read,admission,no
   const c=spec.cards[i],cardId=`${id}-card-${hash(c.source.id+':'+c.source.revision).slice(0,20)}`,file=path.join(dir(id),'cards',String(i).padStart(12,'0')+'.json');
   const existingCard=await optional(file);
   if(existingCard){const old=JSON.parse(existingCard);if(old.id!==cardId||old.reviewedDesign?.source.digest!==c.source.digest)throw Error('Saved design conflicts with import commitment.');}
-  else await atomic(file,{id:cardId,ordinal:i,chunkId:'reviewed-design-'+i,sectionIndex:i,sourceSpans:c.rawRecord.source_refs.map(sourceId=>({sourceId,owner:'hapa-dreamer',kind:'exact-evidence-reference'})),
-   design:c.design,state:'designed',originCallId:'reviewed-import',reviewedDesign:{adapter:ADAPTER,sourceOwner:'hapa-dreamer',sourceRun:packet.request_id,set:packet.set,source:c.source,recordJson:c.recordJson,promptSha256:c.promptSha256,packetHash}});
+  else await atomic(file,{id:cardId,ordinal:i,chunkId:'reviewed-design-'+i,sectionIndex:i,sourceSpans:c.rawRecord.source_refs.map(sourceId=>({sourceId,owner:packet.owner,kind:'exact-evidence-reference'})),
+   design:c.design,state:'designed',originCallId:'reviewed-import',reviewedDesign:{adapter:ADAPTER,sourceOwner:packet.owner,sourceRun:packet.request_id,set:packet.set,source:c.source,recordJson:c.recordJson,promptSha256:c.promptSha256,packetHash}});
   await atomic(path.join(dir(id),'card-ids',cardId+'.json'),{ordinal:i});run.importCursor=i+1;run.lastCommittedAt=new Date(now()).toISOString();await save(run);
  }
  run.analysisComplete=true;run.phase='artwork';run.state='designed';run.pauseReason='design-review';run.stage='Exact designs ready for owner artwork review';await save(run);return run;
