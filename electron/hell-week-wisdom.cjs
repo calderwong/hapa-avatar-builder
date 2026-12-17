@@ -6,6 +6,24 @@ const str={type:'string'};
 const deep=plan=>plan.wisdomDepth==='deep'&&!plan.tarotGuide;
 const excerptIds=chunk=>evidenceChoices(chunk).map((_,i)=>`excerpt-${i+1}`);
 const compact=(value,min,max)=>typeof value==='string'&&value.trim().length>=min&&value.trim().length<=max;
+function validateGuide(raw){
+  if(raw?.schema!=='hapa.hell-week.wisdom-guide.v1'||!/^[a-f0-9]{64}$/.test(raw.sourceSha256)||!raw.sections||typeof raw.sections!=='object'||Array.isArray(raw.sections))throw Error('Invalid reviewed wisdom guide.');
+  const sections=Object.entries(raw.sections);
+  if(!sections.length||sections.length>64)throw Error('Reviewed wisdom guide section count is invalid.');
+  for(const [id,candidates] of sections){
+    if(!/^section-[1-9][0-9]*$/.test(id)||!Array.isArray(candidates)||candidates.length>MAX_LESSONS_PER_SECTION)throw Error('Malformed reviewed wisdom section.');
+    for(const candidate of candidates)if(!compact(candidate.lesson,3,260)||!compact(candidate.decision_it_changes,8,540)||!compact(candidate.excerpt,3,160))throw Error('Reviewed wisdom candidate lacks a bounded lesson, decision, or literal excerpt.');
+  }
+  return {schema:raw.schema,sourceSha256:raw.sourceSha256,sections:Object.fromEntries(sections)};
+}
+function reviewedCandidates(guide,chunk) {
+  const choices=evidenceChoices(chunk);
+  return (guide.sections[chunk.id]||[]).map(({lesson,decision_it_changes,excerpt},i)=>{
+    const index=choices.indexOf(excerpt);
+    if(index<0)throw Error('Reviewed wisdom guide anchor changed or belongs to a different source section.');
+    return {id:`w${i+1}`,lesson,decision_it_changes,evidence_excerpt_id:`excerpt-${index+1}`,attribution:'operator-reviewed'};
+  });
+}
 function extendLeo(spec,context,chunks) {
   for(const c of chunks){
     const entry=spec.schema.properties.preparation.properties[c.id];
@@ -34,7 +52,7 @@ function validatePreparation(preparation,chunks) {
   }
   return preparation;
 }
-function extendThor(spec,card,chunk) {
+function extendThor(spec,card,chunk,plan) {
   const ids=chunk.wisdomCandidates.map(c=>c.id);
   card.properties.wisdom_candidate_id={type:'string',enum:[...ids,'independent']};
   card.required.push('wisdom_candidate_id');
@@ -47,6 +65,10 @@ function extendThor(spec,card,chunk) {
   input.leo={set_name:input.leo.set_name,summary:input.leo.summary?.slice(0,2000),preparation:input.leo.preparation?.filter(p=>p.chunk_id===chunk.id).map(({wisdom_candidates,...p})=>p)};
   input.wisdom_candidates_remaining=chunk.wisdomCandidates;
   input.wisdom_candidates_resolved=chunk.wisdomResolved;
+  if(plan.wisdomGuide){
+    input.other_sections_already_planned=Object.entries(plan.wisdomGuide.sections).filter(([id])=>id!==chunk.id).flatMap(([,cs])=>cs.map(c=>c.lesson));
+    spec.instructions+=' EDITORIAL GUIDE: Remaining candidates were independently reviewed against the exact source. Prioritize these precise decisions over generic summaries. Use each candidate ID at most once and reproduce its assigned source excerpt ID as one of the evidence IDs. Use up to two additional strong excerpts. Do not recast a lesson planned in another section unless the current source has a genuinely independent decision not captured there. Discovery is not an assertion that a proposed design has shipped.';
+  }
   spec.input=JSON.stringify(input);
 }
 function validatePage(value,chunk,cards) {
@@ -67,4 +89,4 @@ function validatePage(value,chunk,cards) {
   }
   return { ...value, cards, wisdomDispositions:[...processed.values()],has_more:value.has_more||processed.size<pending.size };
 }
-module.exports={ deep,extendLeo,validatePreparation,extendThor,validatePage };
+module.exports={ deep,validateGuide,reviewedCandidates,extendLeo,validatePreparation,extendThor,validatePage };

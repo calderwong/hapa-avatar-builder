@@ -38,8 +38,14 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
    let sourcePath=input.filePath;
    if(!sourcePath){const text=String(input.text||'');if(!text.trim())throw Error('Add a document first.');if(Buffer.byteLength(text)>8*1024**2)throw Error('For large sources choose the original file; pasted text is bounded to 8 MiB per UI transfer.');const extension=/\.json$/i.test(input.name||'')?'.json':'.txt';sourcePath=path.join(root,'sources',hash(text)+extension);try{await fs.access(sourcePath)}catch(e){if(e.code!=='ENOENT')throw e;await atomic(sourcePath,text)}}
    const source=await sourceReader.describe(sourcePath);const tarotGuide=input.tarotGuide===undefined?null:contract.validateTarotGuide(input.tarotGuide,source,selections);
+   let wisdomGuide=null;
+   if(input.wisdomGuide!==undefined){
+    if(tarotGuide||input.wisdomDepth!=='deep'||source.size>1024*1024)throw Error('Reviewed wisdom guides require Deep mode and source no larger than 1 MiB.');
+    wisdomGuide=wisdom.validateGuide(input.wisdomGuide);
+    if(hash(await fs.readFile(source.path||sourcePath))!==wisdomGuide.sourceSha256)throw Error('Reviewed wisdom guide source digest changed.');
+   }
    const avatars=selections.length?await avatarReferences.snapshot(selections):[];
-   const plan={schema:SCHEMA,name:String(input.name||path.basename(sourcePath)).slice(0,200),config,avatars,source,...(tarotGuide?{tarotGuide}:input.wisdomDepth?{wisdomDepth:input.wisdomDepth}:{}),digestAlgorithm:'sha256-chain-of-ordered-utf8-sections-v1'};
+   const plan={schema:SCHEMA,name:String(input.name||path.basename(sourcePath)).slice(0,200),config,avatars,source,...(tarotGuide?{tarotGuide}:input.wisdomDepth?{wisdomDepth:input.wisdomDepth}:{}),...(wisdomGuide?{wisdomGuide}:{}),digestAlgorithm:'sha256-chain-of-ordered-utf8-sections-v1'};
    const run={id,schema:SCHEMA,name:plan.name,config,avatars,planHash:hash(JSON.stringify(plan)),sourceHash:null,sourceDigestAlgorithm:plan.digestAlgorithm,...(plan.wisdomDepth?{wisdomDepth:plan.wisdomDepth}:{}),createdAt:new Date(now()).toISOString(),state:'importing',stage:'Preparing complete source',calls:{},attempts:0,cards:[],leo:[],totalCards:0,savedCards:0,imageCount:0,duplicateOccurrences:0,processedSections:0,sectionCount:0,importOffset:0,sourceBytes:source.size,...(tarotGuide?{targetCards:tarotGuide.totalSlots}:{}),sourceChain:hash('hapa-source-chain-v1'),jsonState:source.format==='json'?grammar.initial():null,phase:'prepare',windowStart:0,chunkCursor:0,pageCursor:0,recent:[],imageCursor:0,analysisComplete:false,lastCommittedAt:null,error:null};
    await atomic(path.join(local(id),'source.json'),plan);await save(run);activeId=id;active=importSource(run,plan).finally(async()=>{await unlock();active=null;activeId=null});active.catch(()=>{});return{...run,workerActive:true};
   }catch(e){await unlock();throw e;}
@@ -91,7 +97,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
     const current=await section(run,plan,run.chunkCursor);
     if(!current.text.trim()){await atomic(path.join(dir(id),'coverage',numbered(run.chunkCursor)+'.json'),{sectionId:current.id,reason:'Whitespace only; no semantic content',sourceHash:run.sourceHash});run.chunkCursor++;run.processedSections=run.chunkCursor;await save(run);continue;}
     const windowStart=Math.floor(run.chunkCursor/4)*4,windowId=`leo-${windowStart}`;let prepared=await optional(path.join(dir(id),'preparation',windowId+'.json'));
-    if(!prepared){if(!await admit(`LEO · sections ${windowStart+1}–${Math.min(windowStart+4,run.sectionCount)}`,textTimeoutMs))return;const chunks=[];for(let n=windowStart;n<Math.min(windowStart+4,run.sectionCount);n++){const c=await section(run,plan,n);if(c.text.trim())chunks.push(c);}
+    if(!prepared){if(!await admit(`LEO · sections ${windowStart+1}–${Math.min(windowStart+4,run.sectionCount)}`,textTimeoutMs))return;const chunks=[];for(let n=windowStart;n<Math.min(windowStart+4,run.sectionCount);n++){const c=await section(run,plan,n);if(c.text.trim()){if(plan.wisdomGuide)wisdom.reviewedCandidates(plan.wisdomGuide,c);chunks.push(c);}}
      const result=await paid(run,windowId,'leo',request(plan.config.leoModel,contract.leo(plan,chunks,run.continuity)));prepared=contract.validateLeo(parsed(result),chunks.map(c=>c.id));if(wisdom.deep(plan))wisdom.validatePreparation(prepared,chunks);await atomic(path.join(dir(id),'preparation',windowId+'.json'),prepared);run.continuity={set_name:prepared.set_name,summary:prepared.summary.slice(0,2000),yarn:prepared.yarn?.slice(0,4000)||''};await save(run);
     }
     let chunk=current;
@@ -105,7 +111,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
      if(!chunk.tarotSlots.length)throw Error('Tarot continuation has no unfilled slots.');
     }
     if(wisdom.deep(plan)){
-     const inventory=prepared.preparation.find(p=>p.chunk_id===chunk.id)?.wisdom_candidates;
+     const inventory=plan.wisdomGuide?wisdom.reviewedCandidates(plan.wisdomGuide,chunk):prepared.preparation.find(p=>p.chunk_id===chunk.id)?.wisdom_candidates;
      if(!Array.isArray(inventory))throw Error('Deep wisdom inventory missing; no further discovery dispatched.');
      const resolved=[];
      for(let i=0;i<run.pageCursor;i++){
@@ -133,6 +139,7 @@ function createSemanticHellWeek({root,atomic,safeError,lock,worker,credentialSto
    }
    if(wisdom.deep(plan)){
     const summary={candidates:0,covered:0,omitted:0},omissions=[];
+    if(plan.wisdomGuide&&Object.keys(plan.wisdomGuide.sections).some(id=>Number(id.slice(8))>run.sectionCount))throw Error('Reviewed guide references a missing source section.');
     for(let n=0;n<run.sectionCount;n++){
      const page=await json(path.join(dir(id),'coverage',numbered(n)+'.json'));
      for(const d of page.dispositions||[]){
