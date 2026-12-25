@@ -69,11 +69,10 @@ Universal Hapa Card Plane v1 is released. Avatar/Item JSON stores remain authori
 - Mark reusable outcomes as explicit Skill, Lore, Lesson Card, Decision Card, or Flow-explainer candidates. The raw Codex Turn remains the attributed source and can later be mined by Hapa Turn Miner; the derived artifact must link back to that Turn instead of replacing it.
 - A task is not fully handed off when code and tests exist but the reuse decision and learning delta are absent. Keep the reflection concise and operational so future agents can act on it.
 
-- Canonical local checkout: `/Users/calderwong/Desktop/hapa-avatar-builder`.
-- Resolved checkout: `/Users/calderwong/Documents/Codex/2026-06-10/files-mentioned-by-the-user-screenshot/outputs/hapa-avatar-builder`.
-- Current Avatar Card store: `data/avatar-store.json`, verified on 2026-06-29 with 74 unique Avatar Builder cards.
+- Start from the [public manifest](hapa-node.json) at the checkout root. Verify the source revision and owner before editing. A public clone is separate from an operator installation.
+- Keep ignored runtime stores, local credentials and full media out of source control. A local Avatar library can differ from the deliberately limited public package.
 - Public-package exception: when ignored runtime stores are absent, the app reads the deliberately bounded tracked fixtures under `fixtures/build-week/judge-data/`. The 3-Avatar public seed is not a stale canonical checkout and must never be expanded by copying the full private roster into Git.
-- Do not use `/Users/calderwong/Documents/Codex/2026-06-12/can-you-create-a-desktop-version/outputs/hapa-avatar-builder-desktop` as source of truth. It is an older non-Pinokio desktop export with only 32 cards.
+- Older desktop and Pinokio copies are historical references. Check identity using the manifest and source revision.
 - `README.md` defines the run commands, CLI/API surface, and current operator workflow.
 - `src/App.jsx` owns the operator UI, including the `Tarot Library` and `Tarot Draw` tabs.
 - `src/components/TarotLibraryView.jsx` owns deck/set/card/back/loop/avatar-link management.
@@ -83,12 +82,12 @@ Universal Hapa Card Plane v1 is released. Avatar/Item JSON stores remain authori
 - `cli/avatar-builder.mjs` owns scriptable avatar audits, attach packs, healing plans, and exports.
 - `data/` stores local runtime state. Large mutable stores and media are intentionally ignored by Git; see `data/README.md`.
 - `docs/CANONICAL_SOURCE_OF_TRUTH.md` records the Pinokio duplicate branch, canonical launcher, and historical session anchors.
-- `docs/OVERCARD.md` is the agent/operator map for the package-owned Hand, sixteen HostTargets, runtime boundaries, interfaces, and verification. Do not confuse this node with `hapa-avatar-dashboard` or move shared behavior out of `/Users/calderwong/Desktop/hapa-overcard`.
+- `docs/OVERCARD.md` is the agent/operator map for the package-owned Hand, sixteen HostTargets, runtime boundaries, interfaces, and verification. Do not confuse this node with `hapa-avatar-dashboard` or move shared behavior out of `$HAPA_OVERCARD_ROOT`.
 
 ## Safe Edit Boundaries
 
-- Open `/Users/calderwong/Desktop/hapa-avatar-builder` for Hapa Avatar Builder work. Do not extend `/Users/calderwong/pinokio/api/hapa-avatar-builder-desktop/app` unless explicitly doing provenance recovery.
-- Desktop launch gotcha: `8787` can be API-only. Electron must load a port that serves Hapa Avatar Builder HTML at `/`; current launcher logic probes and may reuse `8789` or another fallback UI/static API port. The known-good Desktop entry points are `/Users/calderwong/Desktop/Launch Hapa Avatar Builder.app` and `/Users/calderwong/Desktop/Launch Hapa Avatar Builder.command`, both backed by `scripts/launch-desktop-dedicated.zsh`.
+- Keep changes within the owning Avatar Builder repository. Do not extend old desktop exports during routine maintenance.
+- Desktop launch gotcha: `8787` can be API-only. Electron must load a port that serves Hapa Avatar Builder HTML at `/`; current launcher logic probes and may reuse `8789` or another fallback UI/static API port. The known-good Desktop entry points are `~/Desktop/Launch Hapa Avatar Builder.app` and `~/Desktop/Launch Hapa Avatar Builder.command`, both backed by `scripts/launch-desktop-dedicated.zsh`.
 - Desktop lifecycle boundary: the Electron shell is single-instance. Port `8799` belongs only to its optional operator console and must not be selected as a Builder UI/API fallback. A console-port collision must warn and continue opening the UI; closing the last Builder window must release the shell.
 - Preserve the 3D Tarot Draw surface when merging from generated or Pinokio app copies.
 - Preserve the Tarot Library management surface when merging from the Pinokio app copy.
@@ -123,6 +122,16 @@ Universal Hapa Card Plane v1 is released. Avatar/Item JSON stores remain authori
 
 ## Verification
 
+To check the public demo, verify local links and manifest fields, then
+exercise the existing fixture checks and build the Pages bundle.
+
+```bash
+node --test tests/build-week-public-demo-content.test.mjs tests/public-demo-runtime.test.mjs tests/overcard-docs-parity.test.mjs
+npm run build:pages
+```
+
+Run the existing application checks on a configured local installation.
+
 ```bash
 npm test
 npm run build
@@ -140,7 +149,7 @@ For Echo Album continuation, read `$HAPA_FRONT_DOOR_ROOT/docs/REQUIREMENT_COMPLE
 <!-- HAPA_STATE_TRIANGLE_V1 -->
 1|## Hapa State Triangle — sync pathways & fastest answers (2026-09-06)
 2|
-3|Canonical spec: `/Users/calderwong/Desktop/.Overwatch/ecosystem/HAPA_STATE_TRIANGLE_PROTOCOL.md` (proposal; ratification gate = board card `amp-100` on `http://127.0.0.1:5181/?project=hapa-agent-mind-parity`).
+3|Canonical spec: `$HAPA_OVERWATCH_ROOT/ecosystem/HAPA_STATE_TRIANGLE_PROTOCOL.md` (proposal; ratification gate = board card `amp-100` on `http://127.0.0.1:5181/?project=hapa-agent-mind-parity`).
 4|
 5|Second Brain is the durable ledger and the universal entry point. Join key everywhere: `agent:<name>` (conviction|love|truth|codex|...). Board join key: `project_id`.
 6|
