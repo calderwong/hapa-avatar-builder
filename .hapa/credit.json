@@ -1,0 +1,44 @@
+{
+  "schema": "hapa.credit/1",
+  "name": "Hapa Avatar Builder",
+  "what": "",
+  "shelf": "prototype",
+  "license": "MIT",
+  "elsewhere": [
+    {
+      "paths": "Pictures, films, music, models, texts and data",
+      "license": "CC-BY-SA-4.0",
+      "why": "Unless their own Card or folder says otherwise"
+    },
+    {
+      "paths": "packages/card-mana/**",
+      "license": "MIT",
+      "why": "Its own copy of the text lies beside it"
+    },
+    {
+      "paths": "resources/living-light-109/**",
+      "license": "its own terms, some parts noncommercial",
+      "why": "Its NOTICE.md and credits/SHADER_CREDITS.md say which"
+    }
+  ],
+  "reserved": [
+    "The name Hapa and its signs",
+    "Avatars as identities, their pictures, films, bodies and voices, and those of people. Their terms: https://github.com/calderwong/hapa/blob/main/docs/licenses/LIKENESS.md",
+    "Logos and profile pictures in `public-static/media`: they belong to the companies and people they show, and nobody here can license them"
+  ],
+  "link": "https://github.com/calderwong/hapa-avatar-builder",
+  "holds": [
+    {
+      "name": "Hapa.ai / Calder Wong"
+    }
+  ],
+  "made": [],
+  "contains": [],
+  "learned_from": [],
+  "parents": [],
+  "gaps": [
+    "Not filled in yet: what it is, who made it, what is in it from others, and who taught it",
+    "Older notices are in THIRD_PARTY_NOTICES.md and hold as well",
+    "Until December 30, 2026 only the MIT text lay here, also beside the pictures. What somebody took until then under MIT stays theirs"
+  ]
+}
